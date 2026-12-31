@@ -371,7 +371,8 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         settings.ExcludeHiddenAndSystem = ExcludeHiddenAndSystem;
         settings.ExcludeCloudPlaceholders = ExcludeCloudPlaceholders;
 
-        var throttle = new ScanProgressThrottle(p => _onStatusUpdated(p, true), intervalMs: 150);
+        _onStatusUpdated(new ScanProgress("メタデータ収集中 (Stage 1/4)", 0, 0, 0, string.Empty, 0, TimeSpan.Zero), true);
+        using var throttle = new ScanProgressThrottle(p => _onStatusUpdated(p, true), intervalMs: 150);
 
         try
         {
@@ -386,6 +387,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
             };
 
             var result = await _pipeline.DetectAsync(TargetFolders.ToList(), options, throttle, _cts.Token);
+            throttle.Stop();
             _lastResult = result;
             HasResult = true;
 
@@ -407,11 +409,14 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            throttle.Stop();
+            _onStatusUpdated(new ScanProgress("エラー", 0, 0, 0, string.Empty, 0, TimeSpan.Zero), false);
             _logger.LogError(ex, "Duplicate detection failed");
             _dialogService.ShowError("重複検出エラー", $"処理中にエラーが発生しました:\n{ex.Message}");
         }
         finally
         {
+            throttle.Stop();
             IsScanning = false;
         }
     }

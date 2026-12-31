@@ -256,7 +256,8 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         var settings = _getSettings();
         settings.AddRecentPath(path);
 
-        var throttle = new ScanProgressThrottle(p => _onStatusUpdated(p, true), intervalMs: 150);
+        _onStatusUpdated(new ScanProgress("ディスク分析中", 0, 0, 0, path, 0, TimeSpan.Zero), true);
+        using var throttle = new ScanProgressThrottle(p => _onStatusUpdated(p, true), intervalMs: 150);
 
         try
         {
@@ -269,6 +270,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
             };
 
             var result = await _analyzer.AnalyzeAsync(path, options, throttle, _cts.Token);
+            throttle.Stop();
             _lastResult = result;
             HasResult = true;
 
@@ -290,11 +292,14 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            throttle.Stop();
+            _onStatusUpdated(new ScanProgress("エラー", 0, 0, 0, path, 0, TimeSpan.Zero), false);
             _logger.LogError(ex, "Disk analysis failed for {Path}", path);
             _dialogService.ShowError("分析エラー", $"ディスク分析中にエラーが発生しました:\n{ex.Message}");
         }
         finally
         {
+            throttle.Stop();
             IsScanning = false;
         }
     }

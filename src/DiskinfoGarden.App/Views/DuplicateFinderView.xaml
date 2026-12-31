@@ -147,10 +147,10 @@
                     BorderThickness="0">
             <DataGrid.Columns>
               <DataGridTextColumn Header="代表ファイル名" Binding="{Binding RepresentativeFileName}" Width="2*" />
-              <DataGridTextColumn Header="単体サイズ" Binding="{Binding FormattedUnitSize}" Width="95" />
+              <DataGridTextColumn Header="単体サイズ" Binding="{Binding FormattedUnitSize}" SortMemberPath="FileSize" Width="95" />
               <DataGridTextColumn Header="重複数" Binding="{Binding DuplicateCount}" Width="65" />
               <DataGridTextColumn Header="実体数" Binding="{Binding DistinctPhysicalCount}" Width="65" />
-              <DataGridTextColumn Header="削減可能容量" Binding="{Binding FormattedReclaimable}" Width="105" />
+              <DataGridTextColumn Header="削減可能容量" Binding="{Binding FormattedReclaimable}" SortMemberPath="ReclaimableBytes" Width="105" />
               <DataGridTextColumn Header="SHA-256 (先頭12)" Binding="{Binding ShortSha256}" Width="125" />
               <DataGridTextColumn Header="選択済" Binding="{Binding SelectedCount}" Width="62" />
               <DataGridTextColumn Header="備考" Binding="{Binding HardLinkBadge}" Width="125" />
@@ -194,7 +194,7 @@
               </DataGridTemplateColumn>
               <DataGridTextColumn Header="ファイル名" Binding="{Binding FileName}" IsReadOnly="True" Width="180" />
               <DataGridTextColumn Header="フルパス" Binding="{Binding FullPath}" IsReadOnly="True" Width="2.5*" />
-              <DataGridTextColumn Header="更新日時" Binding="{Binding LastWriteText}" IsReadOnly="True" Width="138" />
+              <DataGridTextColumn Header="更新日時" Binding="{Binding LastWriteText}" SortMemberPath="Item.LastWriteTimeUtc" IsReadOnly="True" Width="138" />
               <DataGridTextColumn Header="ストレージ" Binding="{Binding StorageTypeText}" IsReadOnly="True" Width="105" />
               <DataGridTextColumn Header="ハードリンク" Binding="{Binding HardLinkNotice}" IsReadOnly="True" Width="135" />
             </DataGrid.Columns>
