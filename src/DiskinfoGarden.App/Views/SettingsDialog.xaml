@@ -5,6 +5,8 @@
         Width="560"
         Height="610"
         ResizeMode="NoResize"
+        Background="{DynamicResource BgMainBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
         WindowStartupLocation="CenterOwner">
   <Grid Margin="16">
     <Grid.RowDefinitions>

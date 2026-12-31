@@ -38,6 +38,8 @@ public sealed class DriveItemViewModel
 
 public sealed partial class DirectoryTreeRowViewModel : ObservableObject
 {
+    public const double BarTrackWidth = 62.0;
+
     public DirectoryNode Node { get; }
     public int Depth { get; }
     public long RootTotalSize { get; }
@@ -54,6 +56,20 @@ public sealed partial class DirectoryTreeRowViewModel : ObservableObject
     public string ParentPercentText => $"{ParentPercent:F1}%";
     public double TotalPercent => Node.GetTotalRatio(RootTotalSize) * 100.0;
     public string TotalPercentText => $"{TotalPercent:F1}%";
+
+    public long SubdirectoriesSize => Math.Max(0, Node.TotalSize - Node.DirectSize);
+    public double DirectPercent => RootTotalSize > 0 ? Math.Clamp((double)Node.DirectSize / RootTotalSize, 0.0, 1.0) * 100.0 : 0.0;
+    public double SubdirectoriesPercent => Math.Max(0.0, TotalPercent - DirectPercent);
+
+    public double TotalBarWidth => BarTrackWidth * (TotalPercent / 100.0);
+    public double DirectBarWidth => BarTrackWidth * (DirectPercent / 100.0);
+    public double SubdirBarWidth => Math.Max(0.0, TotalBarWidth - DirectBarWidth);
+
+    public string BarToolTip =>
+        $"全体占有率: {TotalPercent:F1}% ({FormattedSize})\n" +
+        $"・直下ファイル: {DirectPercent:F1}% ({ByteSizeFormatter.Format(Node.DirectSize)})\n" +
+        $"・サブフォルダ: {SubdirectoriesPercent:F1}% ({ByteSizeFormatter.Format(SubdirectoriesSize)})";
+
     public string FileCountText => $"{Node.TotalFileCount:N0}";
     public string ToggleGlyph => HasChildren ? (IsExpanded ? "▾" : "▸") : " ";
 
@@ -70,14 +86,23 @@ public sealed partial class DirectoryTreeRowViewModel : ObservableObject
 
 public sealed class FolderDetailItemViewModel
 {
+    public const double BarTrackWidth = 56.0;
+
     public string Name { get; }
     public string FullPath { get; }
     public bool IsDirectory { get; }
     public string TypeLabel { get; }
     public long SizeBytes { get; }
+    public long FolderTotalSizeBytes { get; }
     public string FormattedSize => ByteSizeFormatter.Format(SizeBytes);
     public double RatioPercent { get; }
     public string RatioPercentText => $"{RatioPercent:F1}%";
+    public double RatioBarWidth =>
+        SizeBytes <= 0 || RatioPercent <= 0
+            ? 0.0
+            : Math.Min(BarTrackWidth, Math.Max(1.5, BarTrackWidth * (RatioPercent / 100.0)));
+    public string RatioToolTip =>
+        $"このフォルダ合計（{ByteSizeFormatter.Format(FolderTotalSizeBytes)}）に対する占有率: {RatioPercent:F2}%（{FormattedSize}）";
     public DateTime LastWriteTimeLocal { get; }
     public string LastWriteText => LastWriteTimeLocal == default ? string.Empty : LastWriteTimeLocal.ToString("yyyy-MM-dd HH:mm");
     public DateTime LastWriteTimeUtc { get; }
@@ -93,6 +118,7 @@ public sealed class FolderDetailItemViewModel
         IsDirectory = true;
         TypeLabel = "フォルダ";
         SizeBytes = dir.TotalSize;
+        FolderTotalSizeBytes = parentTotalSize;
         RatioPercent = parentTotalSize > 0 ? Math.Clamp((double)dir.TotalSize / parentTotalSize, 0.0, 1.0) * 100.0 : 0.0;
         LastWriteTimeUtc = dir.LastWriteTimeUtc;
         LastWriteTimeLocal = dir.LastWriteTimeUtc == default ? default : dir.LastWriteTimeUtc.ToLocalTime();
@@ -107,6 +133,7 @@ public sealed class FolderDetailItemViewModel
         var ext = Path.GetExtension(file.Name);
         TypeLabel = string.IsNullOrEmpty(ext) ? "ファイル" : ext.TrimStart('.').ToUpperInvariant();
         SizeBytes = file.Size;
+        FolderTotalSizeBytes = parentTotalSize;
         RatioPercent = parentTotalSize > 0 ? Math.Clamp((double)file.Size / parentTotalSize, 0.0, 1.0) * 100.0 : 0.0;
         LastWriteTimeUtc = file.LastWriteTimeUtc;
         LastWriteTimeLocal = file.LastWriteTimeUtc == default ? default : file.LastWriteTimeUtc.ToLocalTime();
@@ -167,6 +194,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
     [ObservableProperty] private double _summaryScannedPercent;
     [ObservableProperty] private string _summaryStorageBadge = string.Empty;
     [ObservableProperty] private string _selectedFolderHeader = "フォルダを選択してください";
+    [ObservableProperty] private bool _splitDirectAndSubdirBar;
 
     public DiskAnalysisViewModel(
         StorageProfileDetector profileDetector,
@@ -191,7 +219,13 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         _onStatusUpdated = onStatusUpdated;
         _onIssuesUpdated = onIssuesUpdated;
 
+        _splitDirectAndSubdirBar = getSettings().SplitTreeBarByDirectAndSubdir;
         RefreshDrives();
+    }
+
+    partial void OnSplitDirectAndSubdirBarChanged(bool value)
+    {
+        _getSettings().SplitTreeBarByDirectAndSubdir = value;
     }
 
     partial void OnSelectedDriveChanged(DriveItemViewModel? value)

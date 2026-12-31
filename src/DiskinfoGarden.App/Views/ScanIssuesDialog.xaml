@@ -4,6 +4,8 @@
         Title="スキップ・エラー詳細"
         Width="860"
         Height="520"
+        Background="{DynamicResource BgMainBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
         WindowStartupLocation="CenterOwner">
   <Grid Margin="14">
     <Grid.RowDefinitions>

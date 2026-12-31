@@ -34,6 +34,7 @@ public sealed class AppSettings
 
     public AppThemeMode ThemeMode { get; set; } = AppThemeMode.System;
     public bool AutoCheckUpdatesOnStartup { get; set; } = true;
+    public bool SplitTreeBarByDirectAndSubdir { get; set; } = false;
 
     public double WindowWidth { get; set; } = 1280;
     public double WindowHeight { get; set; } = 820;
@@ -72,6 +73,7 @@ public sealed class AppSettings
             CustomHashConcurrency = CustomHashConcurrency,
             ThemeMode = ThemeMode,
             AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup,
+            SplitTreeBarByDirectAndSubdir = SplitTreeBarByDirectAndSubdir,
             WindowWidth = WindowWidth,
             WindowHeight = WindowHeight,
             WindowLeft = WindowLeft,

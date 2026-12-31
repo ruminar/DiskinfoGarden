@@ -4,6 +4,8 @@
         Title="ゴミ箱へ移動の確認"
         Width="740"
         Height="480"
+        Background="{DynamicResource BgMainBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
         WindowStartupLocation="CenterOwner">
   <Grid Margin="14">
     <Grid.RowDefinitions>

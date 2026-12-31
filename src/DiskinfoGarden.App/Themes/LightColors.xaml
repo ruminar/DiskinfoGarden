@@ -26,7 +26,11 @@
   <SolidColorBrush x:Key="WarningTextBrush" Color="#7A5200" />
 
   <SolidColorBrush x:Key="BarFillBrush" Color="#43A047" />
+  <SolidColorBrush x:Key="BarDirectBrush" Color="#1B5E20" />
+  <SolidColorBrush x:Key="BarSubdirBrush" Color="#81C784" />
   <SolidColorBrush x:Key="BarUsedSoftBrush" Color="#81C784" />
   <SolidColorBrush x:Key="BarTrackBrush" Color="#E2E8E4" />
+  <SolidColorBrush x:Key="ScrollTrackBrush" Color="#EEF2F0" />
   <SolidColorBrush x:Key="ScrollThumbBrush" Color="#BCC8C1" />
+  <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#9BA9A1" />
 </ResourceDictionary>

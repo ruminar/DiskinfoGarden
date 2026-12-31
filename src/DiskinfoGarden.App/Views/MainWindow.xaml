@@ -7,6 +7,8 @@
         Height="820"
         MinWidth="920"
         MinHeight="620"
+        Background="{DynamicResource BgMainBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
         WindowStartupLocation="CenterScreen">
   <Grid>
     <Grid.RowDefinitions>
