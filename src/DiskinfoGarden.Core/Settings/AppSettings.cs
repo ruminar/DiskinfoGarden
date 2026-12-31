@@ -1,0 +1,184 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace DiskinfoGarden.Core.Settings;
+
+public enum IoConcurrencyMode
+{
+    Auto = 0,
+    LowLoad = 1,
+    Custom = 2
+}
+
+public sealed class AppSettings
+{
+    public long MinDuplicateFileSizeBytes { get; set; } = 1024;
+    public bool ExcludeHiddenAndSystem { get; set; } = true;
+    public bool ExcludeCloudPlaceholders { get; set; } = true;
+    public List<string> ExcludePatterns { get; set; } =
+    [
+        "$RECYCLE.BIN",
+        "System Volume Information"
+    ];
+
+    public IoConcurrencyMode IoConcurrencyMode { get; set; } = IoConcurrencyMode.Auto;
+    public int CustomEnumerationConcurrency { get; set; } = 4;
+    public int CustomHashConcurrency { get; set; } = 2;
+
+    public double WindowWidth { get; set; } = 1280;
+    public double WindowHeight { get; set; } = 820;
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+    public bool WindowMaximized { get; set; }
+    public bool DuplicateHorizontalSplit { get; set; } = false;
+
+    public List<string> RecentPaths { get; set; } = [];
+
+    public void AddRecentPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        RecentPaths.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        RecentPaths.Insert(0, path);
+        if (RecentPaths.Count > 10)
+        {
+            RecentPaths.RemoveRange(10, RecentPaths.Count - 10);
+        }
+    }
+
+    public AppSettings Clone()
+    {
+        return new AppSettings
+        {
+            MinDuplicateFileSizeBytes = MinDuplicateFileSizeBytes,
+            ExcludeHiddenAndSystem = ExcludeHiddenAndSystem,
+            ExcludeCloudPlaceholders = ExcludeCloudPlaceholders,
+            ExcludePatterns = [.. ExcludePatterns],
+            IoConcurrencyMode = IoConcurrencyMode,
+            CustomEnumerationConcurrency = CustomEnumerationConcurrency,
+            CustomHashConcurrency = CustomHashConcurrency,
+            WindowWidth = WindowWidth,
+            WindowHeight = WindowHeight,
+            WindowLeft = WindowLeft,
+            WindowTop = WindowTop,
+            WindowMaximized = WindowMaximized,
+            DuplicateHorizontalSplit = DuplicateHorizontalSplit,
+            RecentPaths = [.. RecentPaths]
+        };
+    }
+}
+
+public sealed class SettingsStore
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    public string SettingsFilePath { get; }
+    public string LogsDirectoryPath { get; }
+
+    public SettingsStore(string? baseDirectory = null)
+    {
+        var root = baseDirectory ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "DiskinfoGarden");
+        SettingsFilePath = Path.Combine(root, "settings.json");
+        LogsDirectoryPath = Path.Combine(root, "logs");
+    }
+
+    public AppSettings Load(out bool recoveredFromCorruption)
+    {
+        recoveredFromCorruption = false;
+
+        if (!File.Exists(SettingsFilePath))
+        {
+            return new AppSettings();
+        }
+
+        try
+        {
+            var json = File.ReadAllText(SettingsFilePath);
+            var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
+            if (settings is null)
+            {
+                BackupCorruptFile();
+                recoveredFromCorruption = true;
+                var defaults = new AppSettings();
+                Save(defaults);
+                return defaults;
+            }
+
+            Sanitize(settings);
+            return settings;
+        }
+        catch
+        {
+            BackupCorruptFile();
+            recoveredFromCorruption = true;
+            var defaults = new AppSettings();
+            try
+            {
+                Save(defaults);
+            }
+            catch
+            {
+                // Ignore save failure if directory is read-only.
+            }
+            return defaults;
+        }
+    }
+
+    public void Save(AppSettings settings)
+    {
+        Sanitize(settings);
+        var dir = Path.GetDirectoryName(SettingsFilePath);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        var tempFile = SettingsFilePath + ".tmp";
+        var json = JsonSerializer.Serialize(settings, JsonOptions);
+        File.WriteAllText(tempFile, json);
+        File.Move(tempFile, SettingsFilePath, overwrite: true);
+    }
+
+    private void BackupCorruptFile()
+    {
+        try
+        {
+            var stamp = DateTime.Now.ToString("yyyyMMddHHmmss");
+            var backupPath = $"{SettingsFilePath}.corrupt-{stamp}.bak";
+            if (File.Exists(SettingsFilePath))
+            {
+                File.Move(SettingsFilePath, backupPath, overwrite: true);
+            }
+        }
+        catch
+        {
+            // Best-effort backup.
+        }
+    }
+
+    private static void Sanitize(AppSettings settings)
+    {
+        if (settings.MinDuplicateFileSizeBytes < 1)
+        {
+            settings.MinDuplicateFileSizeBytes = 1;
+        }
+
+        settings.CustomEnumerationConcurrency = Math.Clamp(settings.CustomEnumerationConcurrency, 1, 32);
+        settings.CustomHashConcurrency = Math.Clamp(settings.CustomHashConcurrency, 1, 32);
+        settings.ExcludePatterns ??= [];
+        settings.RecentPaths ??= [];
+        if (settings.RecentPaths.Count > 10)
+        {
+            settings.RecentPaths.RemoveRange(10, settings.RecentPaths.Count - 10);
+        }
+    }
+}

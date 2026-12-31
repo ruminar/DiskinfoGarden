@@ -1,0 +1,584 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Windows;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DiskinfoGarden.App.Services;
+using DiskinfoGarden.Core.Analysis;
+using DiskinfoGarden.Core.Export;
+using DiskinfoGarden.Core.IO;
+using DiskinfoGarden.Core.Models;
+using DiskinfoGarden.Core.Operations;
+using DiskinfoGarden.Core.Settings;
+using Microsoft.Extensions.Logging;
+
+namespace DiskinfoGarden.App.ViewModels;
+
+public sealed class DriveItemViewModel
+{
+    public DriveSummary Summary { get; }
+    public string Path => Summary.Path;
+    public string DisplayTitle => string.IsNullOrWhiteSpace(Summary.VolumeLabel)
+        ? Summary.Path
+        : $"{Summary.Path} ({Summary.VolumeLabel})";
+    public string CapacityText =>
+        $"空き {ByteSizeFormatter.Format(Summary.FreeBytes)} / {ByteSizeFormatter.Format(Summary.TotalBytes)}";
+    public double UsedPercent => Summary.UsedRatio * 100.0;
+    public string StorageBadge => Summary.StorageType switch
+    {
+        StorageType.LocalSsd => "SSD",
+        StorageType.LocalHdd => "HDD",
+        StorageType.NetworkSmb => "SMB",
+        StorageType.Removable => "USB",
+        _ => "DISK"
+    };
+
+    public DriveItemViewModel(DriveSummary summary) => Summary = summary;
+}
+
+public sealed partial class DirectoryTreeRowViewModel : ObservableObject
+{
+    public DirectoryNode Node { get; }
+    public int Depth { get; }
+    public long RootTotalSize { get; }
+
+    [ObservableProperty]
+    private bool _isExpanded;
+
+    public bool HasChildren => Node.Subdirectories.Count > 0;
+    public Thickness IndentMargin => new(Depth * 18, 0, 4, 0);
+    public string DisplayName => Node.Parent is null ? Node.Name : Node.Name;
+    public string FullPath => Node.GetFullPath();
+    public string FormattedSize => ByteSizeFormatter.Format(Node.TotalSize);
+    public double ParentPercent => Node.ParentRatio * 100.0;
+    public string ParentPercentText => $"{ParentPercent:F1}%";
+    public double TotalPercent => Node.GetTotalRatio(RootTotalSize) * 100.0;
+    public string TotalPercentText => $"{TotalPercent:F1}%";
+    public string FileCountText => $"{Node.TotalFileCount:N0}";
+    public string ToggleGlyph => HasChildren ? (IsExpanded ? "▾" : "▸") : " ";
+
+    public DirectoryTreeRowViewModel(DirectoryNode node, int depth, long rootTotalSize, bool isExpanded = false)
+    {
+        Node = node;
+        Depth = depth;
+        RootTotalSize = rootTotalSize;
+        _isExpanded = isExpanded;
+    }
+
+    partial void OnIsExpandedChanged(bool value) => OnPropertyChanged(nameof(ToggleGlyph));
+}
+
+public sealed class FolderDetailItemViewModel
+{
+    public string Name { get; }
+    public string FullPath { get; }
+    public bool IsDirectory { get; }
+    public string TypeLabel { get; }
+    public long SizeBytes { get; }
+    public string FormattedSize => ByteSizeFormatter.Format(SizeBytes);
+    public double RatioPercent { get; }
+    public string RatioPercentText => $"{RatioPercent:F1}%";
+    public DateTime LastWriteTimeLocal { get; }
+    public string LastWriteText => LastWriteTimeLocal == default ? string.Empty : LastWriteTimeLocal.ToString("yyyy-MM-dd HH:mm");
+    public DateTime LastWriteTimeUtc { get; }
+    public bool IsNetwork { get; }
+    public bool CanRecycle => !IsNetwork;
+    public DirectoryNode? DirectoryNode { get; }
+
+    public FolderDetailItemViewModel(DirectoryNode dir, long parentTotalSize, bool isNetwork)
+    {
+        DirectoryNode = dir;
+        Name = dir.Name;
+        FullPath = dir.GetFullPath();
+        IsDirectory = true;
+        TypeLabel = "フォルダ";
+        SizeBytes = dir.TotalSize;
+        RatioPercent = parentTotalSize > 0 ? Math.Clamp((double)dir.TotalSize / parentTotalSize, 0.0, 1.0) * 100.0 : 0.0;
+        LastWriteTimeUtc = dir.LastWriteTimeUtc;
+        LastWriteTimeLocal = dir.LastWriteTimeUtc == default ? default : dir.LastWriteTimeUtc.ToLocalTime();
+        IsNetwork = isNetwork;
+    }
+
+    public FolderDetailItemViewModel(FileEntry file, string parentDirPath, long parentTotalSize, bool isNetwork)
+    {
+        Name = file.Name;
+        FullPath = Path.Combine(parentDirPath, file.Name);
+        IsDirectory = false;
+        var ext = Path.GetExtension(file.Name);
+        TypeLabel = string.IsNullOrEmpty(ext) ? "ファイル" : ext.TrimStart('.').ToUpperInvariant();
+        SizeBytes = file.Size;
+        RatioPercent = parentTotalSize > 0 ? Math.Clamp((double)file.Size / parentTotalSize, 0.0, 1.0) * 100.0 : 0.0;
+        LastWriteTimeUtc = file.LastWriteTimeUtc;
+        LastWriteTimeLocal = file.LastWriteTimeUtc == default ? default : file.LastWriteTimeUtc.ToLocalTime();
+        IsNetwork = isNetwork;
+    }
+}
+
+public sealed partial class DiskAnalysisViewModel : ObservableObject
+{
+    private readonly StorageProfileDetector _profileDetector;
+    private readonly DiskUsageAnalyzer _analyzer;
+    private readonly SafeFileOperator _safeFileOperator;
+    private readonly IDialogService _dialogService;
+    private readonly IClipboardService _clipboardService;
+    private readonly ILogger<DiskAnalysisViewModel> _logger;
+    private readonly Func<AppSettings> _getSettings;
+    private readonly Action<string> _onAddToDuplicateFinder;
+    private readonly Action<ScanProgress, bool> _onStatusUpdated;
+    private readonly Action<IReadOnlyList<ScanIssue>> _onIssuesUpdated;
+
+    private CancellationTokenSource? _cts;
+    private DiskAnalysisResult? _lastResult;
+
+    public ObservableCollection<DriveItemViewModel> AvailableDrives { get; } = [];
+    public ObservableCollection<DirectoryTreeRowViewModel> TreeRows { get; } = [];
+    public ObservableCollection<FolderDetailItemViewModel> DetailItems { get; } = [];
+
+    [ObservableProperty]
+    private DriveItemViewModel? _selectedDrive;
+
+    [ObservableProperty]
+    private string _targetPath = string.Empty;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartAnalysisCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CancelAnalysisCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ExportCsvCommand))]
+    private bool _isScanning;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ExportCsvCommand))]
+    private bool _hasResult;
+
+    [ObservableProperty]
+    private DirectoryTreeRowViewModel? _selectedTreeRow;
+
+    [ObservableProperty]
+    private FolderDetailItemViewModel? _selectedDetailItem;
+
+    // Capacity Summary Properties
+    [ObservableProperty] private string _summaryTotalText = "-";
+    [ObservableProperty] private string _summaryUsedText = "-";
+    [ObservableProperty] private string _summaryFreeText = "-";
+    [ObservableProperty] private string _summaryFreePercentText = "-";
+    [ObservableProperty] private string _summaryScannedText = "-";
+    [ObservableProperty] private string _summaryUnmeasuredText = "-";
+    [ObservableProperty] private double _summaryUsedPercent;
+    [ObservableProperty] private double _summaryScannedPercent;
+    [ObservableProperty] private string _summaryStorageBadge = string.Empty;
+    [ObservableProperty] private string _selectedFolderHeader = "フォルダを選択してください";
+
+    public DiskAnalysisViewModel(
+        StorageProfileDetector profileDetector,
+        DiskUsageAnalyzer analyzer,
+        SafeFileOperator safeFileOperator,
+        IDialogService dialogService,
+        IClipboardService clipboardService,
+        ILogger<DiskAnalysisViewModel> logger,
+        Func<AppSettings> getSettings,
+        Action<string> onAddToDuplicateFinder,
+        Action<ScanProgress, bool> onStatusUpdated,
+        Action<IReadOnlyList<ScanIssue>> onIssuesUpdated)
+    {
+        _profileDetector = profileDetector;
+        _analyzer = analyzer;
+        _safeFileOperator = safeFileOperator;
+        _dialogService = dialogService;
+        _clipboardService = clipboardService;
+        _logger = logger;
+        _getSettings = getSettings;
+        _onAddToDuplicateFinder = onAddToDuplicateFinder;
+        _onStatusUpdated = onStatusUpdated;
+        _onIssuesUpdated = onIssuesUpdated;
+
+        RefreshDrives();
+    }
+
+    partial void OnSelectedDriveChanged(DriveItemViewModel? value)
+    {
+        if (value is not null && !IsScanning)
+        {
+            TargetPath = value.Path;
+            UpdateDriveSummaryPreview(value.Summary);
+        }
+    }
+
+    partial void OnSelectedTreeRowChanged(DirectoryTreeRowViewModel? value)
+    {
+        LoadDetailItemsForNode(value?.Node);
+    }
+
+    [RelayCommand]
+    private void RefreshDrives()
+    {
+        var previousPath = SelectedDrive?.Path;
+        AvailableDrives.Clear();
+        foreach (var drive in _profileDetector.GetAvailableDrives())
+        {
+            AvailableDrives.Add(new DriveItemViewModel(drive));
+        }
+
+        SelectedDrive = AvailableDrives.FirstOrDefault(d => string.Equals(d.Path, previousPath, StringComparison.OrdinalIgnoreCase))
+            ?? AvailableDrives.FirstOrDefault();
+    }
+
+    [RelayCommand]
+    private void BrowseFolder()
+    {
+        var selected = _dialogService.BrowseFolder(TargetPath, "分析対象フォルダを選択");
+        if (!string.IsNullOrWhiteSpace(selected))
+        {
+            TargetPath = selected;
+        }
+    }
+
+    private bool CanStartAnalysis() => !IsScanning && !string.IsNullOrWhiteSpace(TargetPath);
+
+    partial void OnTargetPathChanged(string value) => StartAnalysisCommand.NotifyCanExecuteChanged();
+
+    [RelayCommand(CanExecute = nameof(CanStartAnalysis))]
+    private async Task StartAnalysisAsync()
+    {
+        var path = TargetPath.Trim();
+        if (!Directory.Exists(LongPathHelper.ToSafeIoPath(path)))
+        {
+            _dialogService.ShowWarning("パスが見つかりません", $"指定されたフォルダが存在しないかアクセスできません:\n{path}");
+            return;
+        }
+
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        IsScanning = true;
+        HasResult = false;
+        TreeRows.Clear();
+        DetailItems.Clear();
+
+        var settings = _getSettings();
+        settings.AddRecentPath(path);
+
+        var throttle = new ScanProgressThrottle(p => _onStatusUpdated(p, true), intervalMs: 150);
+
+        try
+        {
+            _logger.LogInformation("Starting disk analysis for {Path}", path);
+            var options = new DiskAnalysisOptions
+            {
+                ExcludePatterns = settings.ExcludePatterns,
+                ExcludeHiddenAndSystem = false,
+                AppSettings = settings
+            };
+
+            var result = await _analyzer.AnalyzeAsync(path, options, throttle, _cts.Token);
+            _lastResult = result;
+            HasResult = true;
+
+            ApplyResultToUi(result);
+            _onIssuesUpdated(result.Issues);
+            _onStatusUpdated(new ScanProgress(
+                result.WasCancelled ? "中断済" : result.AbortedByNetworkFailure ? "ネットワークエラーにより中断" : "完了",
+                result.ScannedFileCount,
+                result.ScannedDirectoryCount,
+                result.ScannedBytes,
+                result.RootNode.GetFullPath(),
+                result.Issues.Count,
+                result.Elapsed), false);
+
+            if (result.AbortedByNetworkFailure)
+            {
+                _dialogService.ShowWarning("ネットワーク中断", "ネットワークエラーが連続発生したためスキャンを安全に中断しました。途中までの結果を表示しています。");
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Disk analysis failed for {Path}", path);
+            _dialogService.ShowError("分析エラー", $"ディスク分析中にエラーが発生しました:\n{ex.Message}");
+        }
+        finally
+        {
+            IsScanning = false;
+        }
+    }
+
+    private bool CanCancelAnalysis() => IsScanning;
+
+    [RelayCommand(CanExecute = nameof(CanCancelAnalysis))]
+    private void CancelAnalysis()
+    {
+        _cts?.Cancel();
+    }
+
+    private bool CanExportCsv() => !IsScanning && HasResult && _lastResult is not null;
+
+    [RelayCommand(CanExecute = nameof(CanExportCsv))]
+    private async Task ExportCsvAsync()
+    {
+        if (_lastResult is null)
+        {
+            return;
+        }
+
+        var filePath = _dialogService.SaveCsvFile($"disk-analysis-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return;
+        }
+
+        try
+        {
+            await CsvExporter.ExportDiskAnalysisAsync(_lastResult, filePath);
+            _dialogService.ShowInfo("CSV出力完了", $"分析結果を保存しました:\n{filePath}");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "CSV export failed");
+            _dialogService.ShowError("CSV出力エラー", ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleExpand(DirectoryTreeRowViewModel? row)
+    {
+        if (row is null || !row.HasChildren)
+        {
+            return;
+        }
+
+        int index = TreeRows.IndexOf(row);
+        if (index < 0)
+        {
+            return;
+        }
+
+        if (row.IsExpanded)
+        {
+            // Collapse: remove all descendants with depth > row.Depth
+            row.IsExpanded = false;
+            int removeIdx = index + 1;
+            while (removeIdx < TreeRows.Count && TreeRows[removeIdx].Depth > row.Depth)
+            {
+                TreeRows.RemoveAt(removeIdx);
+            }
+        }
+        else
+        {
+            // Expand: insert direct children sorted by TotalSize desc
+            row.IsExpanded = true;
+            int insertIdx = index + 1;
+            foreach (var child in row.Node.Subdirectories)
+            {
+                TreeRows.Insert(insertIdx++, new DirectoryTreeRowViewModel(child, row.Depth + 1, row.RootTotalSize));
+            }
+        }
+    }
+
+    public void DrillIntoDirectory(FolderDetailItemViewModel? item)
+    {
+        if (item is null || !item.IsDirectory || item.DirectoryNode is null)
+        {
+            return;
+        }
+
+        // Ensure parent chain is expanded in TreeRows and select target node
+        var targetNode = item.DirectoryNode;
+        var existing = TreeRows.FirstOrDefault(r => ReferenceEquals(r.Node, targetNode));
+        if (existing is null && SelectedTreeRow is not null && !SelectedTreeRow.IsExpanded)
+        {
+            ToggleExpand(SelectedTreeRow);
+            existing = TreeRows.FirstOrDefault(r => ReferenceEquals(r.Node, targetNode));
+        }
+
+        if (existing is not null)
+        {
+            SelectedTreeRow = existing;
+        }
+        else
+        {
+            LoadDetailItemsForNode(targetNode);
+        }
+    }
+
+    [RelayCommand]
+    private void OpenInExplorer(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        try
+        {
+            SafeFileOperator.OpenInExplorer(path, selectItem: File.Exists(LongPathHelper.ToSafeIoPath(path)));
+        }
+        catch (Exception ex)
+        {
+            _dialogService.ShowError("エクスプローラー起動エラー", ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private void CopyPath(string? path)
+    {
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            _clipboardService.SetText(path);
+        }
+    }
+
+    [RelayCommand]
+    private void AddFolderToDuplicateFinder(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        var folder = Directory.Exists(LongPathHelper.ToSafeIoPath(path))
+            ? path
+            : Path.GetDirectoryName(path);
+
+        if (!string.IsNullOrWhiteSpace(folder))
+        {
+            _onAddToDuplicateFinder(folder);
+        }
+    }
+
+    [RelayCommand]
+    private async Task RecycleDetailItemAsync(FolderDetailItemViewModel? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        if (item.IsNetwork)
+        {
+            _dialogService.ShowWarning("削除不可", "ネットワーク共有（UNC / マップドドライブ）上の項目は安全のためアプリから削除できません。「エクスプローラーで開く」をご利用ください。");
+            return;
+        }
+
+        var confirmItem = new RecycleConfirmItem(item.Name, item.FullPath, item.SizeBytes, item.IsDirectory);
+        if (!_dialogService.ShowRecycleConfirmDialog([confirmItem], []))
+        {
+            return;
+        }
+
+        var request = new RecycleFileRequest(
+            FullPath: item.FullPath,
+            ExpectedSize: item.IsDirectory ? null : item.SizeBytes,
+            ExpectedLastWriteTimeUtc: item.IsDirectory ? null : item.LastWriteTimeUtc,
+            IsDirectory: item.IsDirectory);
+
+        var batch = await _safeFileOperator.MoveToRecycleBinAsync([request]);
+        var res = batch.Items.FirstOrDefault();
+        if (res is null)
+        {
+            return;
+        }
+
+        if (res.Status == RecycleItemStatus.Recycled)
+        {
+            DetailItems.Remove(item);
+            if (SelectedTreeRow is not null && item.IsDirectory && item.DirectoryNode is not null)
+            {
+                SelectedTreeRow.Node.Subdirectories.Remove(item.DirectoryNode);
+                var rowToRemove = TreeRows.FirstOrDefault(r => ReferenceEquals(r.Node, item.DirectoryNode));
+                if (rowToRemove is not null)
+                {
+                    if (rowToRemove.IsExpanded)
+                    {
+                        ToggleExpand(rowToRemove);
+                    }
+                    TreeRows.Remove(rowToRemove);
+                }
+            }
+            _dialogService.ShowInfo("ゴミ箱へ移動しました", $"{item.Name} をゴミ箱へ移動しました。最新の容量を反映するには再分析を実行してください。");
+        }
+        else
+        {
+            _dialogService.ShowWarning("移動できませんでした", res.Message);
+        }
+    }
+
+    private void UpdateDriveSummaryPreview(DriveSummary summary)
+    {
+        SummaryTotalText = ByteSizeFormatter.Format(summary.TotalBytes);
+        SummaryUsedText = ByteSizeFormatter.Format(summary.UsedBytes);
+        SummaryFreeText = ByteSizeFormatter.Format(summary.FreeBytes);
+        SummaryFreePercentText = $"{summary.FreeRatio * 100.0:F1}%";
+        SummaryUsedPercent = summary.UsedRatio * 100.0;
+        SummaryScannedText = "-";
+        SummaryUnmeasuredText = "-";
+        SummaryScannedPercent = 0;
+        SummaryStorageBadge = summary.StorageType.ToString();
+    }
+
+    private void ApplyResultToUi(DiskAnalysisResult result)
+    {
+        var summary = result.DriveSummary;
+        SummaryTotalText = summary.TotalBytes > 0 ? ByteSizeFormatter.Format(summary.TotalBytes) : "-";
+        SummaryUsedText = summary.TotalBytes > 0 ? ByteSizeFormatter.Format(summary.UsedBytes) : "-";
+        SummaryFreeText = summary.TotalBytes > 0 ? ByteSizeFormatter.Format(summary.FreeBytes) : "-";
+        SummaryFreePercentText = summary.TotalBytes > 0 ? $"{summary.FreeRatio * 100.0:F1}%" : "-";
+        SummaryUsedPercent = summary.UsedRatio * 100.0;
+        SummaryScannedText = ByteSizeFormatter.Format(result.ScannedBytes);
+        SummaryUnmeasuredText = result.IsDriveRootScan
+            ? ByteSizeFormatter.Format(result.UnmeasuredOrSystemBytes)
+            : "対象フォルダ集計";
+        SummaryScannedPercent = summary.TotalBytes > 0
+            ? Math.Clamp((double)result.ScannedBytes / summary.TotalBytes, 0.0, 1.0) * 100.0
+            : 100.0;
+        SummaryStorageBadge = summary.StorageType switch
+        {
+            StorageType.LocalSsd => "Local SSD",
+            StorageType.LocalHdd => "Local HDD",
+            StorageType.NetworkSmb => "Network SMB",
+            StorageType.Removable => "Removable",
+            _ => "Storage"
+        };
+
+        TreeRows.Clear();
+        long rootTotal = result.RootNode.TotalSize;
+        var rootRow = new DirectoryTreeRowViewModel(result.RootNode, depth: 0, rootTotalSize: rootTotal, isExpanded: true);
+        TreeRows.Add(rootRow);
+
+        foreach (var child in result.RootNode.Subdirectories)
+        {
+            TreeRows.Add(new DirectoryTreeRowViewModel(child, depth: 1, rootTotalSize: rootTotal, isExpanded: false));
+        }
+
+        SelectedTreeRow = rootRow;
+    }
+
+    private void LoadDetailItemsForNode(DirectoryNode? node)
+    {
+        DetailItems.Clear();
+        if (node is null)
+        {
+            SelectedFolderHeader = "フォルダを選択してください";
+            return;
+        }
+
+        var fullPath = node.GetFullPath();
+        SelectedFolderHeader = $"{fullPath}  ({ByteSizeFormatter.Format(node.TotalSize)} / {node.TotalFileCount:N0} ファイル)";
+        bool isNetwork = LongPathHelper.IsNetworkPath(fullPath);
+
+        var items = new List<FolderDetailItemViewModel>(node.Subdirectories.Count + (node.DirectFiles?.Count ?? 0));
+        foreach (var sub in node.Subdirectories)
+        {
+            items.Add(new FolderDetailItemViewModel(sub, node.TotalSize, isNetwork));
+        }
+
+        var settings = _getSettings();
+        var files = DiskUsageAnalyzer.LoadDirectFilesOnDemand(node, settings.ExcludePatterns, false);
+        foreach (var file in files)
+        {
+            items.Add(new FolderDetailItemViewModel(file, fullPath, node.TotalSize, isNetwork));
+        }
+
+        items.Sort(static (a, b) => b.SizeBytes.CompareTo(a.SizeBytes));
+        foreach (var item in items)
+        {
+            DetailItems.Add(item);
+        }
+    }
+}

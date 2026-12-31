@@ -1,0 +1,118 @@
+using System.Windows;
+using DiskinfoGarden.App.ViewModels;
+using DiskinfoGarden.App.Views;
+using DiskinfoGarden.Core.Models;
+using DiskinfoGarden.Core.Operations;
+using DiskinfoGarden.Core.Settings;
+using Microsoft.Win32;
+
+namespace DiskinfoGarden.App.Services;
+
+public interface IClipboardService
+{
+    void SetText(string text);
+}
+
+public sealed class ClipboardService : IClipboardService
+{
+    public void SetText(string text)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+        }
+        catch
+        {
+            // Ignore clipboard contention errors.
+        }
+    }
+}
+
+public interface IDialogService
+{
+    string? BrowseFolder(string? initialDirectory = null, string title = "フォルダを選択");
+    string? SaveCsvFile(string defaultFileName);
+    void ShowIssuesDialog(IReadOnlyList<ScanIssue> issues);
+    bool ShowRecycleConfirmDialog(IReadOnlyList<RecycleConfirmItem> items, IReadOnlyList<string> excludedNetworkPaths);
+    bool ShowSettingsDialog(AppSettings workingCopy, string logsDirectoryPath, Action onClearRecentPaths);
+    void ShowInfo(string title, string message);
+    void ShowWarning(string title, string message);
+    void ShowError(string title, string message);
+}
+
+public sealed class DialogService : IDialogService
+{
+    private static Window? Owner => Application.Current?.MainWindow;
+
+    public string? BrowseFolder(string? initialDirectory = null, string title = "フォルダを選択")
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = title,
+            Multiselect = false
+        };
+
+        if (!string.IsNullOrWhiteSpace(initialDirectory) && System.IO.Directory.Exists(initialDirectory))
+        {
+            dialog.InitialDirectory = initialDirectory;
+        }
+
+        return dialog.ShowDialog(Owner) == true ? dialog.FolderName : null;
+    }
+
+    public string? SaveCsvFile(string defaultFileName)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "CSVファイルを保存",
+            Filter = "CSVファイル (*.csv)|*.csv|すべてのファイル (*.*)|*.*",
+            FileName = defaultFileName,
+            DefaultExt = ".csv",
+            AddExtension = true
+        };
+
+        return dialog.ShowDialog(Owner) == true ? dialog.FileName : null;
+    }
+
+    public void ShowIssuesDialog(IReadOnlyList<ScanIssue> issues)
+    {
+        var vm = new ScanIssuesViewModel(issues);
+        var window = new ScanIssuesDialog
+        {
+            Owner = Owner,
+            DataContext = vm
+        };
+        window.ShowDialog();
+    }
+
+    public bool ShowRecycleConfirmDialog(IReadOnlyList<RecycleConfirmItem> items, IReadOnlyList<string> excludedNetworkPaths)
+    {
+        var vm = new RecycleConfirmViewModel(items, excludedNetworkPaths);
+        var window = new RecycleConfirmDialog
+        {
+            Owner = Owner,
+            DataContext = vm
+        };
+        return window.ShowDialog() == true;
+    }
+
+    public bool ShowSettingsDialog(AppSettings workingCopy, string logsDirectoryPath, Action onClearRecentPaths)
+    {
+        var vm = new SettingsViewModel(workingCopy, logsDirectoryPath, onClearRecentPaths);
+        var window = new SettingsDialog
+        {
+            Owner = Owner,
+            DataContext = vm
+        };
+        return window.ShowDialog() == true;
+    }
+
+    public void ShowInfo(string title, string message) =>
+        MessageBox.Show(Owner, message, title, MessageBoxButton.OK, MessageBoxImage.Information);
+
+    public void ShowWarning(string title, string message) =>
+        MessageBox.Show(Owner, message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+
+    public void ShowError(string title, string message) =>
+        MessageBox.Show(Owner, message, title, MessageBoxButton.OK, MessageBoxImage.Error);
+}

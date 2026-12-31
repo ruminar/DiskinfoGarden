@@ -1,0 +1,227 @@
+<UserControl x:Class="DiskinfoGarden.App.Views.DuplicateFinderView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Padding="12">
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <!-- Target Management & Options Panel -->
+    <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Margin="0,0,0,8">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <Grid Grid.Column="0" Margin="0,0,12,0">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="86" />
+          </Grid.RowDefinitions>
+
+          <DockPanel Grid.Row="0" Margin="0,0,0,6">
+            <TextBlock Text="検索対象フォルダ（ドラッグ＆ドロップ対応 / ローカル・UNC混在可）"
+                       FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" />
+            <Button DockPanel.Dock="Right" Content="クリア" Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding ClearTargetsCommand}" Padding="8,3" Margin="4,0,0,0" />
+            <Button DockPanel.Dock="Right" Content="削除" Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding RemoveSelectedTargetCommand}" Padding="8,3" Margin="4,0,0,0" />
+            <Button DockPanel.Dock="Right" Content="フォルダ追加..." Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding BrowseAndAddFolderCommand}" Padding="10,3" Margin="4,0,0,0" />
+            <Button DockPanel.Dock="Right" Content="パス追加" Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding AddPathFromInputCommand}" Padding="8,3" Margin="4,0,0,0" />
+            <TextBox Text="{Binding NewFolderInput, UpdateSourceTrigger=PropertyChanged}"
+                     ToolTip="UNCパス（\\server\share）等を直接入力して追加"
+                     MinWidth="180" Margin="6,0,0,0" />
+          </DockPanel>
+
+          <ListBox Grid.Row="1"
+                   ItemsSource="{Binding TargetFolders}"
+                   SelectedItem="{Binding SelectedTargetFolder}"
+                   AllowDrop="True"
+                   Drop="OnTargetListDrop"
+                   DragOver="OnTargetListDragOver"
+                   BorderBrush="{StaticResource BorderBrushLight}"
+                   BorderThickness="1" />
+        </Grid>
+
+        <!-- Right Options + Action Buttons -->
+        <StackPanel Grid.Column="1" Width="320">
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+            <TextBlock Text="最小サイズ:" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <TextBox Text="{Binding MinSizeValue, UpdateSourceTrigger=PropertyChanged}" Width="66" Margin="0,0,4,0" />
+            <ComboBox ItemsSource="{Binding SizeUnits}" SelectedItem="{Binding MinSizeUnit}" Width="60" Margin="0,0,8,0" />
+            <TextBlock Text="(0Bは常に除外)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+          </StackPanel>
+
+          <CheckBox Content="隠し・システムファイルを除外"
+                    IsChecked="{Binding ExcludeHiddenAndSystem}"
+                    Margin="0,2,0,4" />
+
+          <CheckBox Content="クラウド未実体ファイル（OneDrive等）を除外"
+                    IsChecked="{Binding ExcludeCloudPlaceholders}"
+                    Margin="0,0,0,8" />
+
+          <WrapPanel Orientation="Horizontal">
+            <Button Content="検出開始" Style="{StaticResource PrimaryButtonStyle}"
+                    Command="{Binding StartDetectionCommand}" Margin="0,0,6,4" />
+            <Button Content="キャンセル" Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding CancelDetectionCommand}" Margin="0,0,6,4" />
+            <Button Content="CSV出力" Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding ExportCsvCommand}" Margin="0,0,6,4" />
+            <Button Content="分割切替" ToolTip="上下分割 / 左右分割を切り替え"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding ToggleSplitOrientationCommand}" Margin="0,0,0,4" />
+          </WrapPanel>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Cloud Placeholder Warning Banner (when user explicitly turns off exclusion) -->
+    <Border Grid.Row="1"
+            Visibility="{Binding ShowCloudDownloadWarning, Converter={StaticResource BoolToVis}}"
+            Background="{StaticResource WarningBgBrush}"
+            BorderBrush="{StaticResource WarningBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="5"
+            Padding="10,6"
+            Margin="0,0,0,8">
+      <TextBlock Foreground="{StaticResource WarningTextBrush}" TextWrapping="Wrap" FontSize="12"
+                 Text="⚠ クラウド未実体ファイルの除外がオフになっています。OneDrive等のオンデマンドファイルをハッシュ計算すると、OSが自動でクラウドから本体をダウンロードし、ディスク容量圧迫や極端な遅延が発生する可能性があります。" />
+    </Border>
+
+    <!-- Duplicate Summary Bar -->
+    <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Padding="10,7" Margin="0,0,0,8">
+      <DockPanel LastChildFill="False">
+        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+          <TextBlock Text="重複グループ数: " Foreground="{StaticResource TextSecondaryBrush}" />
+          <TextBlock Text="{Binding SummaryGroupCountText}" FontWeight="Bold" Margin="0,0,18,0" />
+          <TextBlock Text="重複ファイル総数: " Foreground="{StaticResource TextSecondaryBrush}" />
+          <TextBlock Text="{Binding SummaryFileCountText}" FontWeight="Bold" Margin="0,0,18,0" />
+          <TextBlock Text="削減可能容量: " Foreground="{StaticResource TextSecondaryBrush}" />
+          <TextBlock Text="{Binding SummaryReclaimableText}" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,0,18,0" />
+          <Border Visibility="{Binding HasSkippedCloudFiles, Converter={StaticResource BoolToVis}}"
+                  Background="{StaticResource WarningBgBrush}" BorderBrush="{StaticResource WarningBorderBrush}"
+                  BorderThickness="1" CornerRadius="4" Padding="6,1">
+            <TextBlock Text="{Binding SummaryCloudSkippedText}" FontSize="11" Foreground="{StaticResource WarningTextBrush}" />
+          </Border>
+        </StackPanel>
+
+        <TextBlock DockPanel.Dock="Right"
+                   Text="{Binding GuardNoticeText}"
+                   Foreground="{StaticResource DangerBrush}"
+                   FontWeight="SemiBold"
+                   FontSize="12"
+                   VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+
+    <!-- 2-Pane Results Area (Supports Vertical Top/Bottom or Horizontal Left/Right Split) -->
+    <Grid Grid.Row="3" x:Name="ResultsSplitGrid">
+      <Grid.RowDefinitions>
+        <RowDefinition x:Name="TopRowDef" Height="*" MinHeight="140" />
+        <RowDefinition x:Name="MidRowDef" Height="6" />
+        <RowDefinition x:Name="BottomRowDef" Height="*" MinHeight="140" />
+      </Grid.RowDefinitions>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition x:Name="LeftColDef" Width="*" />
+        <ColumnDefinition x:Name="MidColDef" Width="0" />
+        <ColumnDefinition x:Name="RightColDef" Width="0" />
+      </Grid.ColumnDefinitions>
+
+      <!-- Groups List Pane -->
+      <Border x:Name="GroupsPane" Grid.Row="0" Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="0">
+        <DockPanel>
+          <Border DockPanel.Dock="Top" Background="{StaticResource BgSubtleBrush}" Padding="10,5" BorderBrush="{StaticResource BorderBrushLight}" BorderThickness="0,0,0,1">
+            <TextBlock Text="重複グループ一覧（削減可能容量 降順）" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" />
+          </Border>
+          <DataGrid ItemsSource="{Binding Groups}"
+                    SelectedItem="{Binding SelectedGroup}"
+                    IsReadOnly="True"
+                    BorderThickness="0">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="代表ファイル名" Binding="{Binding RepresentativeFileName}" Width="2*" />
+              <DataGridTextColumn Header="単体サイズ" Binding="{Binding FormattedUnitSize}" Width="95" />
+              <DataGridTextColumn Header="重複数" Binding="{Binding DuplicateCount}" Width="65" />
+              <DataGridTextColumn Header="実体数" Binding="{Binding DistinctPhysicalCount}" Width="65" />
+              <DataGridTextColumn Header="削減可能容量" Binding="{Binding FormattedReclaimable}" Width="105" />
+              <DataGridTextColumn Header="SHA-256 (先頭12)" Binding="{Binding ShortSha256}" Width="125" />
+              <DataGridTextColumn Header="選択済" Binding="{Binding SelectedCount}" Width="62" />
+              <DataGridTextColumn Header="備考" Binding="{Binding HardLinkBadge}" Width="125" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+      </Border>
+
+      <GridSplitter x:Name="VerticalSplitter" Grid.Row="1" Grid.Column="0" Height="6" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeNS" />
+      <GridSplitter x:Name="HorizontalSplitter" Grid.Row="0" Grid.Column="1" Width="6" VerticalAlignment="Stretch" Background="Transparent" Cursor="SizeWE" Visibility="Collapsed" />
+
+      <!-- Selected Group Detail Pane -->
+      <Border x:Name="FilesPane" Grid.Row="2" Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="0">
+        <DockPanel>
+          <Border DockPanel.Dock="Top" Background="{StaticResource BgSubtleBrush}" Padding="10,5" BorderBrush="{StaticResource BorderBrushLight}" BorderThickness="0,0,0,1">
+            <TextBlock Text="グループ内ファイル詳細（各グループ最低1実体は自動保護されます）" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" />
+          </Border>
+          <DataGrid ItemsSource="{Binding SelectedGroup.Files}"
+                    SelectedItem="{Binding SelectedFileRow}"
+                    BorderThickness="0">
+            <DataGrid.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="エクスプローラーで開く"
+                          Command="{Binding OpenInExplorerCommand}"
+                          CommandParameter="{Binding SelectedFileRow.FullPath}" />
+                <MenuItem Header="パスをコピー"
+                          Command="{Binding CopyPathCommand}"
+                          CommandParameter="{Binding SelectedFileRow.FullPath}" />
+              </ContextMenu>
+            </DataGrid.ContextMenu>
+            <DataGrid.Columns>
+              <DataGridTemplateColumn Header="削除" Width="52">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                              IsEnabled="{Binding CanCheckForRecycle}"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center" />
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="ファイル名" Binding="{Binding FileName}" IsReadOnly="True" Width="180" />
+              <DataGridTextColumn Header="フルパス" Binding="{Binding FullPath}" IsReadOnly="True" Width="2.5*" />
+              <DataGridTextColumn Header="更新日時" Binding="{Binding LastWriteText}" IsReadOnly="True" Width="138" />
+              <DataGridTextColumn Header="ストレージ" Binding="{Binding StorageTypeText}" IsReadOnly="True" Width="105" />
+              <DataGridTextColumn Header="ハードリンク" Binding="{Binding HardLinkNotice}" IsReadOnly="True" Width="135" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+      </Border>
+    </Grid>
+
+    <!-- Bottom Cleanup Action Bar -->
+    <Border Grid.Row="4" Style="{StaticResource CardBorderStyle}" Padding="10,7" Margin="0,8,0,0">
+      <DockPanel LastChildFill="False">
+        <WrapPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button Content="古いファイルを自動選択" Style="{StaticResource SecondaryButtonStyle}"
+                  ToolTip="各グループで最新の1ファイルを残し、古いローカルファイルを選択します"
+                  Command="{Binding SelectOlderKeepNewestCommand}" Margin="0,0,6,0" />
+          <Button Content="指定フォルダ配下を選択..." Style="{StaticResource SecondaryButtonStyle}"
+                  Command="{Binding SelectUnderFolderPrefixCommand}" Margin="0,0,6,0" />
+          <Button Content="すべて解除" Style="{StaticResource SecondaryButtonStyle}"
+                  Command="{Binding ClearAllSelectionsCommand}" Margin="0,0,12,0" />
+          <TextBlock Text="{Binding CheckedSummaryText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </WrapPanel>
+
+        <Button DockPanel.Dock="Right"
+                Content="🗑 チェック済みをゴミ箱へ移動"
+                Style="{StaticResource DangerButtonStyle}"
+                Command="{Binding RecycleCheckedFilesCommand}" />
+      </DockPanel>
+    </Border>
+  </Grid>
+</UserControl>
