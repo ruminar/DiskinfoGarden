@@ -47,7 +47,7 @@
                    AllowDrop="True"
                    Drop="OnTargetListDrop"
                    DragOver="OnTargetListDragOver"
-                   BorderBrush="{StaticResource BorderBrushLight}"
+                   BorderBrush="{DynamicResource BorderBrushLight}"
                    BorderThickness="1" />
         </Grid>
 
@@ -57,7 +57,7 @@
             <TextBlock Text="最小サイズ:" VerticalAlignment="Center" Margin="0,0,6,0" />
             <TextBox Text="{Binding MinSizeValue, UpdateSourceTrigger=PropertyChanged}" Width="66" Margin="0,0,4,0" />
             <ComboBox ItemsSource="{Binding SizeUnits}" SelectedItem="{Binding MinSizeUnit}" Width="60" Margin="0,0,8,0" />
-            <TextBlock Text="(0Bは常に除外)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+            <TextBlock Text="(0Bは常に除外)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
           </StackPanel>
 
           <CheckBox Content="隠し・システムファイルを除外"
@@ -86,13 +86,13 @@
     <!-- Cloud Placeholder Warning Banner (when user explicitly turns off exclusion) -->
     <Border Grid.Row="1"
             Visibility="{Binding ShowCloudDownloadWarning, Converter={StaticResource BoolToVis}}"
-            Background="{StaticResource WarningBgBrush}"
-            BorderBrush="{StaticResource WarningBorderBrush}"
+            Background="{DynamicResource WarningBgBrush}"
+            BorderBrush="{DynamicResource WarningBorderBrush}"
             BorderThickness="1"
             CornerRadius="5"
             Padding="10,6"
             Margin="0,0,0,8">
-      <TextBlock Foreground="{StaticResource WarningTextBrush}" TextWrapping="Wrap" FontSize="12"
+      <TextBlock Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" FontSize="12"
                  Text="⚠ クラウド未実体ファイルの除外がオフになっています。OneDrive等のオンデマンドファイルをハッシュ計算すると、OSが自動でクラウドから本体をダウンロードし、ディスク容量圧迫や極端な遅延が発生する可能性があります。" />
     </Border>
 
@@ -100,22 +100,22 @@
     <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Padding="10,7" Margin="0,0,0,8">
       <DockPanel LastChildFill="False">
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
-          <TextBlock Text="重複グループ数: " Foreground="{StaticResource TextSecondaryBrush}" />
+          <TextBlock Text="重複グループ数: " Foreground="{DynamicResource TextSecondaryBrush}" />
           <TextBlock Text="{Binding SummaryGroupCountText}" FontWeight="Bold" Margin="0,0,18,0" />
-          <TextBlock Text="重複ファイル総数: " Foreground="{StaticResource TextSecondaryBrush}" />
+          <TextBlock Text="重複ファイル総数: " Foreground="{DynamicResource TextSecondaryBrush}" />
           <TextBlock Text="{Binding SummaryFileCountText}" FontWeight="Bold" Margin="0,0,18,0" />
-          <TextBlock Text="削減可能容量: " Foreground="{StaticResource TextSecondaryBrush}" />
-          <TextBlock Text="{Binding SummaryReclaimableText}" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,0,18,0" />
+          <TextBlock Text="削減可能容量: " Foreground="{DynamicResource TextSecondaryBrush}" />
+          <TextBlock Text="{Binding SummaryReclaimableText}" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,18,0" />
           <Border Visibility="{Binding HasSkippedCloudFiles, Converter={StaticResource BoolToVis}}"
-                  Background="{StaticResource WarningBgBrush}" BorderBrush="{StaticResource WarningBorderBrush}"
+                  Background="{DynamicResource WarningBgBrush}" BorderBrush="{DynamicResource WarningBorderBrush}"
                   BorderThickness="1" CornerRadius="4" Padding="6,1">
-            <TextBlock Text="{Binding SummaryCloudSkippedText}" FontSize="11" Foreground="{StaticResource WarningTextBrush}" />
+            <TextBlock Text="{Binding SummaryCloudSkippedText}" FontSize="11" Foreground="{DynamicResource WarningTextBrush}" />
           </Border>
         </StackPanel>
 
         <TextBlock DockPanel.Dock="Right"
                    Text="{Binding GuardNoticeText}"
-                   Foreground="{StaticResource DangerBrush}"
+                   Foreground="{DynamicResource DangerBrush}"
                    FontWeight="SemiBold"
                    FontSize="12"
                    VerticalAlignment="Center" />
@@ -138,8 +138,8 @@
       <!-- Groups List Pane -->
       <Border x:Name="GroupsPane" Grid.Row="0" Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="0">
         <DockPanel>
-          <Border DockPanel.Dock="Top" Background="{StaticResource BgSubtleBrush}" Padding="10,5" BorderBrush="{StaticResource BorderBrushLight}" BorderThickness="0,0,0,1">
-            <TextBlock Text="重複グループ一覧（削減可能容量 降順）" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" />
+          <Border DockPanel.Dock="Top" Background="{DynamicResource BgSubtleBrush}" Padding="10,5" BorderBrush="{DynamicResource BorderBrushLight}" BorderThickness="0,0,0,1">
+            <TextBlock Text="重複グループ一覧（削減可能容量 降順）" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
           </Border>
           <DataGrid ItemsSource="{Binding Groups}"
                     SelectedItem="{Binding SelectedGroup}"
@@ -165,8 +165,8 @@
       <!-- Selected Group Detail Pane -->
       <Border x:Name="FilesPane" Grid.Row="2" Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="0">
         <DockPanel>
-          <Border DockPanel.Dock="Top" Background="{StaticResource BgSubtleBrush}" Padding="10,5" BorderBrush="{StaticResource BorderBrushLight}" BorderThickness="0,0,0,1">
-            <TextBlock Text="グループ内ファイル詳細（各グループ最低1実体は自動保護されます）" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" />
+          <Border DockPanel.Dock="Top" Background="{DynamicResource BgSubtleBrush}" Padding="10,5" BorderBrush="{DynamicResource BorderBrushLight}" BorderThickness="0,0,0,1">
+            <TextBlock Text="グループ内ファイル詳細（各グループ最低1実体は自動保護されます）" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
           </Border>
           <DataGrid ItemsSource="{Binding SelectedGroup.Files}"
                     SelectedItem="{Binding SelectedFileRow}"

@@ -2,8 +2,8 @@ using System.Windows;
 using DiskinfoGarden.App.ViewModels;
 using DiskinfoGarden.App.Views;
 using DiskinfoGarden.Core.Models;
-using DiskinfoGarden.Core.Operations;
 using DiskinfoGarden.Core.Settings;
+using DiskinfoGarden.Core.Updates;
 using Microsoft.Win32;
 
 namespace DiskinfoGarden.App.Services;
@@ -34,7 +34,13 @@ public interface IDialogService
     string? SaveCsvFile(string defaultFileName);
     void ShowIssuesDialog(IReadOnlyList<ScanIssue> issues);
     bool ShowRecycleConfirmDialog(IReadOnlyList<RecycleConfirmItem> items, IReadOnlyList<string> excludedNetworkPaths);
-    bool ShowSettingsDialog(AppSettings workingCopy, string logsDirectoryPath, Action onClearRecentPaths);
+    bool ShowSettingsDialog(
+        AppSettings workingCopy,
+        string logsDirectoryPath,
+        string currentVersionText,
+        Action onClearRecentPaths,
+        Func<Task<string>> onCheckUpdatesAsync);
+    bool ShowUpdateAvailableDialog(UpdateReleaseInfo release, Version currentVersion, string updatesStagingDir);
     void ShowInfo(string title, string message);
     void ShowWarning(string title, string message);
     void ShowError(string title, string message);
@@ -96,15 +102,37 @@ public sealed class DialogService : IDialogService
         return window.ShowDialog() == true;
     }
 
-    public bool ShowSettingsDialog(AppSettings workingCopy, string logsDirectoryPath, Action onClearRecentPaths)
+    public bool ShowSettingsDialog(
+        AppSettings workingCopy,
+        string logsDirectoryPath,
+        string currentVersionText,
+        Action onClearRecentPaths,
+        Func<Task<string>> onCheckUpdatesAsync)
     {
-        var vm = new SettingsViewModel(workingCopy, logsDirectoryPath, onClearRecentPaths);
+        var vm = new SettingsViewModel(
+            workingCopy,
+            logsDirectoryPath,
+            currentVersionText,
+            onClearRecentPaths,
+            onCheckUpdatesAsync);
         var window = new SettingsDialog
         {
             Owner = Owner,
             DataContext = vm
         };
         return window.ShowDialog() == true;
+    }
+
+    public bool ShowUpdateAvailableDialog(UpdateReleaseInfo release, Version currentVersion, string updatesStagingDir)
+    {
+        var vm = new UpdateAvailableViewModel(release, currentVersion, updatesStagingDir, this);
+        var window = new UpdateAvailableDialog
+        {
+            Owner = Owner,
+            DataContext = vm
+        };
+        window.ShowDialog();
+        return window.UpdateLaunched;
     }
 
     public void ShowInfo(string title, string message) =>

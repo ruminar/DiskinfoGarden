@@ -1,3 +1,6 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DiskinfoGarden.App.Services;
@@ -7,6 +10,7 @@ using DiskinfoGarden.Core.IO;
 using DiskinfoGarden.Core.Models;
 using DiskinfoGarden.Core.Operations;
 using DiskinfoGarden.Core.Settings;
+using DiskinfoGarden.Core.Updates;
 using Microsoft.Extensions.Logging;
 
 namespace DiskinfoGarden.App.ViewModels;
@@ -17,10 +21,25 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IDialogService _dialogService;
     private readonly ILogger<MainViewModel> _logger;
     private IReadOnlyList<ScanIssue> _currentIssues = [];
+    private bool _checkingUpdate;
 
     public AppSettings Settings { get; private set; }
     public DiskAnalysisViewModel DiskAnalysis { get; }
     public DuplicateFinderViewModel DuplicateFinder { get; }
+
+    public ImageSource? AppIcon => AppIconService.CurrentIcon;
+    public Version CurrentVersion { get; }
+    public string AppVersionText => $"v{CurrentVersion.Major}.{CurrentVersion.Minor}.{CurrentVersion.Build}";
+
+    public IReadOnlyList<ThemeModeOption> ThemeModeOptions { get; } =
+    [
+        new(AppThemeMode.System, "システム連動"),
+        new(AppThemeMode.Light, "ライト"),
+        new(AppThemeMode.Dark, "ダーク")
+    ];
+
+    [ObservableProperty]
+    private AppThemeMode _selectedThemeMode;
 
     [ObservableProperty]
     private int _selectedTabIndex;
@@ -46,10 +65,9 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private double _progressPercent;
 
-    public string AppVersionText => "v0.1.0";
-
     public MainViewModel(
         SettingsStore settingsStore,
+        AppSettings preloadedSettings,
         IDialogService dialogService,
         IClipboardService clipboardService,
         ILoggerFactory loggerFactory)
@@ -58,11 +76,9 @@ public sealed partial class MainViewModel : ObservableObject
         _dialogService = dialogService;
         _logger = loggerFactory.CreateLogger<MainViewModel>();
 
-        Settings = settingsStore.Load(out bool recovered);
-        if (recovered)
-        {
-            _logger.LogWarning("Settings file was corrupted and reset to defaults.");
-        }
+        Settings = preloadedSettings;
+        _selectedThemeMode = preloadedSettings.ThemeMode;
+        CurrentVersion = GitHubUpdateService.GetCurrentVersion(typeof(MainViewModel).Assembly);
 
         var profileDetector = new StorageProfileDetector();
         var scanner = new FileSystemScanner();
@@ -97,6 +113,16 @@ public sealed partial class MainViewModel : ObservableObject
             },
             onStatusUpdated: UpdateStatus,
             onIssuesUpdated: UpdateIssues);
+    }
+
+    partial void OnSelectedThemeModeChanged(AppThemeMode value)
+    {
+        if (Settings.ThemeMode != value)
+        {
+            Settings.ThemeMode = value;
+            SaveSettings();
+        }
+        ThemeService.ApplyTheme(value);
     }
 
     private void UpdateStatus(ScanProgress progress, bool isRunning)
@@ -134,6 +160,61 @@ public sealed partial class MainViewModel : ObservableObject
         IssueCount = issues.Count;
     }
 
+    public async Task<string> CheckForUpdatesAsync(bool automatic)
+    {
+        if (_checkingUpdate)
+        {
+            return "アップデート確認中です。";
+        }
+
+        if (automatic && !Settings.AutoCheckUpdatesOnStartup)
+        {
+            return string.Empty;
+        }
+
+        _checkingUpdate = true;
+        try
+        {
+            using var service = new GitHubUpdateService();
+            var release = await service.CheckForUpdateAsync(CurrentVersion);
+            if (release is null)
+            {
+                var upToDateMsg = $"最新バージョン（{AppVersionText}）です。";
+                if (!automatic)
+                {
+                    _logger.LogInformation("No updates available (current {Version}).", AppVersionText);
+                }
+                return upToDateMsg;
+            }
+
+            _logger.LogInformation("Update found: {Latest} (current {Current})", release.VersionString, AppVersionText);
+            var updatesStagingDir = Path.Combine(
+                Path.GetDirectoryName(_settingsStore.SettingsFilePath) ?? Path.GetTempPath(),
+                "updates");
+
+            bool updateLaunched = _dialogService.ShowUpdateAvailableDialog(release, CurrentVersion, updatesStagingDir);
+            if (updateLaunched)
+            {
+                SaveSettings();
+                Application.Current?.Shutdown(0);
+                return "アップデートを適用して再起動しています...";
+            }
+
+            return $"新バージョン v{release.VersionString} が利用可能です。";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Update check failed (automatic={Automatic})", automatic);
+            return automatic
+                ? string.Empty
+                : $"更新の確認に失敗しました: {ex.Message}";
+        }
+        finally
+        {
+            _checkingUpdate = false;
+        }
+    }
+
     [RelayCommand]
     private void OpenIssuesDialog()
     {
@@ -144,9 +225,15 @@ public sealed partial class MainViewModel : ObservableObject
     private void OpenSettingsDialog()
     {
         var copy = Settings.Clone();
-        if (_dialogService.ShowSettingsDialog(copy, _settingsStore.LogsDirectoryPath, () => copy.RecentPaths.Clear()))
+        if (_dialogService.ShowSettingsDialog(
+            copy,
+            _settingsStore.LogsDirectoryPath,
+            AppVersionText,
+            () => copy.RecentPaths.Clear(),
+            () => CheckForUpdatesAsync(automatic: false)))
         {
             Settings = copy;
+            SelectedThemeMode = copy.ThemeMode;
             SaveSettings();
         }
     }

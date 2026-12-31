@@ -2,10 +2,14 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DiskinfoGarden.App.Services;
 using DiskinfoGarden.Core.Models;
 using DiskinfoGarden.Core.Settings;
+using DiskinfoGarden.Core.Updates;
 
 namespace DiskinfoGarden.App.ViewModels;
+
+public sealed record ThemeModeOption(AppThemeMode Mode, string DisplayName);
 
 public sealed record IssueFilterOption(ScanIssueKind? Kind, string Label);
 
@@ -85,11 +89,100 @@ public sealed class RecycleConfirmViewModel
     }
 }
 
+public sealed partial class UpdateAvailableViewModel : ObservableObject
+{
+    private readonly string _updatesStagingDir;
+    private readonly IDialogService _dialogService;
+
+    public UpdateReleaseInfo Release { get; }
+    public string VersionSummary { get; }
+    public string ReleaseNotes { get; }
+    public bool IsDevBuild { get; }
+    public string DevModeWarning =>
+        "※ 開発ビルド環境から実行中のため、自動上書きは無効化されています。リリースページから取得するか build.ps1 でビルドしてください。";
+
+    [ObservableProperty]
+    private bool _isDownloading;
+
+    [ObservableProperty]
+    private double _downloadProgressPercent;
+
+    [ObservableProperty]
+    private string _downloadStatusText = string.Empty;
+
+    public bool IsNotDownloading => !IsDownloading;
+    public bool CanApplyUpdate => !IsDownloading && !IsDevBuild;
+
+    public UpdateAvailableViewModel(
+        UpdateReleaseInfo release,
+        Version currentVersion,
+        string updatesStagingDir,
+        IDialogService dialogService)
+    {
+        Release = release;
+        _updatesStagingDir = updatesStagingDir;
+        _dialogService = dialogService;
+        IsDevBuild = GitHubUpdateService.IsDevelopmentBuildDirectory(AppContext.BaseDirectory);
+        VersionSummary = $"現在: v{currentVersion.Major}.{currentVersion.Minor}.{currentVersion.Build}  →  最新: v{release.VersionString}  ({ByteSizeFormatter.Format(release.AssetSize)})";
+        ReleaseNotes = string.IsNullOrWhiteSpace(release.ReleaseNotes)
+            ? "リリースノートはありません。"
+            : release.ReleaseNotes;
+    }
+
+    partial void OnIsDownloadingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsNotDownloading));
+        OnPropertyChanged(nameof(CanApplyUpdate));
+    }
+
+    public async Task<bool> DownloadAndApplyAsync()
+    {
+        if (!CanApplyUpdate)
+        {
+            return false;
+        }
+
+        IsDownloading = true;
+        DownloadProgressPercent = 0;
+        DownloadStatusText = "パッケージをダウンロード・SHA-256 検証中...";
+
+        try
+        {
+            using var service = new GitHubUpdateService();
+            var progress = new Progress<double>(ratio =>
+            {
+                DownloadProgressPercent = ratio * 100.0;
+                DownloadStatusText = ratio >= 0.95
+                    ? "SHA-256 検証および展開中..."
+                    : $"ダウンロード中... {DownloadProgressPercent:F0}%";
+            });
+
+            var staged = await service.DownloadAndStageAsync(Release, _updatesStagingDir, progress);
+            DownloadStatusText = "アップデータを起動して再起動します...";
+            GitHubUpdateService.LaunchDetachedSelfUpdater(
+                staged,
+                AppContext.BaseDirectory,
+                Environment.ProcessId);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _dialogService.ShowError("アップデート失敗", $"アップデートの適用準備に失敗しました:\n{ex.Message}");
+            return false;
+        }
+        finally
+        {
+            IsDownloading = false;
+        }
+    }
+}
+
 public sealed partial class SettingsViewModel : ObservableObject
 {
     private readonly AppSettings _settings;
     private readonly string _logsDirectoryPath;
     private readonly Action _onClearRecentPaths;
+    private readonly Func<Task<string>> _onCheckUpdatesAsync;
 
     [ObservableProperty]
     private string _excludePatternsText;
@@ -104,9 +197,27 @@ public sealed partial class SettingsViewModel : ObservableObject
     private int _customHashConcurrency;
 
     [ObservableProperty]
+    private AppThemeMode _themeMode;
+
+    [ObservableProperty]
+    private bool _autoCheckUpdatesOnStartup;
+
+    [ObservableProperty]
+    private bool _isCheckingUpdates;
+
+    [ObservableProperty]
     private string _statusMessage = string.Empty;
 
+    public string CurrentVersionText { get; }
+
     public bool IsCustomMode => IoConcurrencyMode == IoConcurrencyMode.Custom;
+
+    public IReadOnlyList<ThemeModeOption> ThemeModes { get; } =
+    [
+        new(AppThemeMode.System, "システム連動"),
+        new(AppThemeMode.Light, "ライト"),
+        new(AppThemeMode.Dark, "ダーク")
+    ];
 
     public IReadOnlyList<KeyValuePair<IoConcurrencyMode, string>> ConcurrencyModes { get; } =
     [
@@ -118,16 +229,22 @@ public sealed partial class SettingsViewModel : ObservableObject
     public SettingsViewModel(
         AppSettings workingCopy,
         string logsDirectoryPath,
-        Action onClearRecentPaths)
+        string currentVersionText,
+        Action onClearRecentPaths,
+        Func<Task<string>> onCheckUpdatesAsync)
     {
         _settings = workingCopy;
         _logsDirectoryPath = logsDirectoryPath;
+        CurrentVersionText = currentVersionText;
         _onClearRecentPaths = onClearRecentPaths;
+        _onCheckUpdatesAsync = onCheckUpdatesAsync;
 
         _excludePatternsText = string.Join(Environment.NewLine, workingCopy.ExcludePatterns);
         _ioConcurrencyMode = workingCopy.IoConcurrencyMode;
         _customEnumerationConcurrency = workingCopy.CustomEnumerationConcurrency;
         _customHashConcurrency = workingCopy.CustomHashConcurrency;
+        _themeMode = workingCopy.ThemeMode;
+        _autoCheckUpdatesOnStartup = workingCopy.AutoCheckUpdatesOnStartup;
     }
 
     partial void OnIoConcurrencyModeChanged(IoConcurrencyMode value)
@@ -144,6 +261,28 @@ public sealed partial class SettingsViewModel : ObservableObject
         _settings.IoConcurrencyMode = IoConcurrencyMode;
         _settings.CustomEnumerationConcurrency = Math.Clamp(CustomEnumerationConcurrency, 1, 32);
         _settings.CustomHashConcurrency = Math.Clamp(CustomHashConcurrency, 1, 32);
+        _settings.ThemeMode = ThemeMode;
+        _settings.AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup;
+    }
+
+    [RelayCommand]
+    private async Task CheckForUpdatesNowAsync()
+    {
+        if (IsCheckingUpdates)
+        {
+            return;
+        }
+
+        IsCheckingUpdates = true;
+        StatusMessage = "GitHub Releases を確認中...";
+        try
+        {
+            StatusMessage = await _onCheckUpdatesAsync();
+        }
+        finally
+        {
+            IsCheckingUpdates = false;
+        }
     }
 
     [RelayCommand]

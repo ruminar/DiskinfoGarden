@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="設定 - DiskinfoGarden"
         Width="560"
-        Height="470"
+        Height="610"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner">
   <Grid Margin="16">
@@ -13,47 +13,69 @@
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <StackPanel Grid.Row="0">
-      <TextBlock Text="除外フォルダ・ファイル名パターン（1行に1パターン、* / ? ワイルドカード対応）"
-                 FontWeight="SemiBold" Margin="0,0,0,6" />
-      <TextBox Text="{Binding ExcludePatternsText, UpdateSourceTrigger=PropertyChanged}"
-               AcceptsReturn="True"
-               VerticalScrollBarVisibility="Auto"
-               Height="120"
-               VerticalContentAlignment="Top"
-               Margin="0,0,0,14" />
+    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+      <StackPanel>
+        <TextBlock Text="外観テーマ" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <ComboBox ItemsSource="{Binding ThemeModes}"
+                  DisplayMemberPath="DisplayName"
+                  SelectedValuePath="Mode"
+                  SelectedValue="{Binding ThemeMode}"
+                  Margin="0,0,0,14" />
 
-      <TextBlock Text="I/O 並列度モード" FontWeight="SemiBold" Margin="0,0,0,6" />
-      <ComboBox ItemsSource="{Binding ConcurrencyModes}"
-                SelectedValuePath="Key"
-                DisplayMemberPath="Value"
-                SelectedValue="{Binding IoConcurrencyMode}"
-                Margin="0,0,0,10" />
+        <TextBlock Text="除外フォルダ・ファイル名パターン（1行に1パターン、* / ? ワイルドカード対応）"
+                   FontWeight="SemiBold" Margin="0,0,0,6" />
+        <TextBox Text="{Binding ExcludePatternsText, UpdateSourceTrigger=PropertyChanged}"
+                 AcceptsReturn="True"
+                 VerticalScrollBarVisibility="Auto"
+                 Height="110"
+                 VerticalContentAlignment="Top"
+                 Margin="0,0,0,14" />
 
-      <Grid IsEnabled="{Binding IsCustomMode}" Margin="0,0,0,14">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="80" />
-          <ColumnDefinition Width="24" />
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="80" />
-        </Grid.ColumnDefinitions>
-        <TextBlock Grid.Column="0" Text="列挙並列上限:" VerticalAlignment="Center" Margin="0,0,8,0" />
-        <TextBox Grid.Column="1" Text="{Binding CustomEnumerationConcurrency, UpdateSourceTrigger=PropertyChanged}" />
-        <TextBlock Grid.Column="3" Text="ハッシュ並列上限:" VerticalAlignment="Center" Margin="0,0,8,0" />
-        <TextBox Grid.Column="4" Text="{Binding CustomHashConcurrency, UpdateSourceTrigger=PropertyChanged}" />
-      </Grid>
+        <TextBlock Text="I/O 並列度モード" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <ComboBox ItemsSource="{Binding ConcurrencyModes}"
+                  SelectedValuePath="Key"
+                  DisplayMemberPath="Value"
+                  SelectedValue="{Binding IoConcurrencyMode}"
+                  Margin="0,0,0,10" />
 
-      <TextBlock Text="メンテナンス・ログ" FontWeight="SemiBold" Margin="0,0,0,6" />
-      <StackPanel Orientation="Horizontal">
-        <Button Content="ログ保存先を開く" Style="{StaticResource SecondaryButtonStyle}"
-                Command="{Binding OpenLogsFolderCommand}" Margin="0,0,8,0" />
-        <Button Content="最近使ったパス履歴をクリア" Style="{StaticResource SecondaryButtonStyle}"
-                Command="{Binding ClearRecentPathsCommand}" />
+        <Grid IsEnabled="{Binding IsCustomMode}" Margin="0,0,0,14">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="80" />
+            <ColumnDefinition Width="24" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="80" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="列挙並列上限:" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBox Grid.Column="1" Text="{Binding CustomEnumerationConcurrency, UpdateSourceTrigger=PropertyChanged}" />
+          <TextBlock Grid.Column="3" Text="ハッシュ並列上限:" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBox Grid.Column="4" Text="{Binding CustomHashConcurrency, UpdateSourceTrigger=PropertyChanged}" />
+        </Grid>
+
+        <TextBlock Text="自動アップデート" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <CheckBox Content="起動時に自動でアップデートを確認する（GitHub Releases）"
+                  IsChecked="{Binding AutoCheckUpdatesOnStartup}"
+                  Margin="0,0,0,8" />
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,14" VerticalAlignment="Center">
+          <TextBlock Text="現在のバージョン: " Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding CurrentVersionText}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" />
+          <Button Content="今すぐ更新を確認"
+                  Style="{StaticResource SecondaryButtonStyle}"
+                  Command="{Binding CheckForUpdatesNowCommand}"
+                  IsEnabled="{Binding IsCheckingUpdates, Converter={StaticResource InvBool}}" />
+        </StackPanel>
+
+        <TextBlock Text="メンテナンス・ログ" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <StackPanel Orientation="Horizontal">
+          <Button Content="ログ保存先を開く" Style="{StaticResource SecondaryButtonStyle}"
+                  Command="{Binding OpenLogsFolderCommand}" Margin="0,0,8,0" />
+          <Button Content="最近使ったパス履歴をクリア" Style="{StaticResource SecondaryButtonStyle}"
+                  Command="{Binding ClearRecentPathsCommand}" />
+        </StackPanel>
       </StackPanel>
-    </StackPanel>
+    </ScrollViewer>
 
-    <TextBlock Grid.Row="1" Text="{Binding StatusMessage}" Foreground="{StaticResource AccentBrush}" FontSize="12" Margin="0,8,0,8" />
+    <TextBlock Grid.Row="1" Text="{Binding StatusMessage}" Foreground="{DynamicResource AccentBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,8" />
 
     <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
       <Button Content="キャンセル" Style="{StaticResource SecondaryButtonStyle}" Width="96" Margin="0,0,8,0" IsCancel="True" />

@@ -10,6 +10,13 @@ public enum IoConcurrencyMode
     Custom = 2
 }
 
+public enum AppThemeMode
+{
+    System = 0,
+    Light = 1,
+    Dark = 2
+}
+
 public sealed class AppSettings
 {
     public long MinDuplicateFileSizeBytes { get; set; } = 1024;
@@ -24,6 +31,9 @@ public sealed class AppSettings
     public IoConcurrencyMode IoConcurrencyMode { get; set; } = IoConcurrencyMode.Auto;
     public int CustomEnumerationConcurrency { get; set; } = 4;
     public int CustomHashConcurrency { get; set; } = 2;
+
+    public AppThemeMode ThemeMode { get; set; } = AppThemeMode.System;
+    public bool AutoCheckUpdatesOnStartup { get; set; } = true;
 
     public double WindowWidth { get; set; } = 1280;
     public double WindowHeight { get; set; } = 820;
@@ -60,6 +70,8 @@ public sealed class AppSettings
             IoConcurrencyMode = IoConcurrencyMode,
             CustomEnumerationConcurrency = CustomEnumerationConcurrency,
             CustomHashConcurrency = CustomHashConcurrency,
+            ThemeMode = ThemeMode,
+            AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup,
             WindowWidth = WindowWidth,
             WindowHeight = WindowHeight,
             WindowLeft = WindowLeft,

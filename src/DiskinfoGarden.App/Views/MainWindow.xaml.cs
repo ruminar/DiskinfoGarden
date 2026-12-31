@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using DiskinfoGarden.App.Services;
 using DiskinfoGarden.App.ViewModels;
 
 namespace DiskinfoGarden.App.Views;
@@ -7,6 +8,7 @@ namespace DiskinfoGarden.App.Views;
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel;
+    private bool _startupUpdateCheckTriggered;
 
     public MainWindow(MainViewModel viewModel)
     {
@@ -16,7 +18,32 @@ public partial class MainWindow : Window
 
         ApplySavedWindowBounds();
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        Loaded += OnWindowLoaded;
         Closing += OnWindowClosing;
+    }
+
+    private async void OnWindowLoaded(object sender, RoutedEventArgs e)
+    {
+        ThemeService.ApplyWindowChrome(this);
+
+        if (_startupUpdateCheckTriggered)
+        {
+            return;
+        }
+        _startupUpdateCheckTriggered = true;
+
+        try
+        {
+            await Task.Delay(1500);
+            if (IsLoaded && _viewModel.Settings.AutoCheckUpdatesOnStartup)
+            {
+                await _viewModel.CheckForUpdatesAsync(automatic: true);
+            }
+        }
+        catch
+        {
+            // Never disrupt user workflow on background startup update check.
+        }
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)

@@ -20,7 +20,7 @@
                   DisplayMemberPath="Label"
                   Width="220" />
       </StackPanel>
-      <TextBlock DockPanel.Dock="Right" Text="{Binding SummaryText}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" />
+      <TextBlock DockPanel.Dock="Right" Text="{Binding SummaryText}" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
     </DockPanel>
 
     <DataGrid Grid.Row="1"

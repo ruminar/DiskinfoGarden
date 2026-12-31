@@ -28,15 +28,39 @@ public partial class App : Application
 
         RegisterGlobalExceptionHandlers();
 
-        _logger.LogInformation("Starting DiskinfoGarden v0.1.0");
+        _logger.LogInformation("Starting DiskinfoGarden");
+
+        // Preload settings and apply effective theme & app icon BEFORE constructing MainWindow
+        var preloadedSettings = settingsStore.Load(out bool recovered);
+        if (recovered)
+        {
+            _logger.LogWarning("Settings file was corrupted and reset to defaults.");
+        }
+
+        ThemeService.ApplyTheme(preloadedSettings.ThemeMode);
+        AppIconService.Initialize(AppContext.BaseDirectory);
+
+        EventManager.RegisterClassHandler(
+            typeof(Window),
+            FrameworkElement.LoadedEvent,
+            new RoutedEventHandler((sender, _) =>
+            {
+                if (sender is Window w)
+                {
+                    AppIconService.ApplyToWindow(w);
+                    ThemeService.ApplyWindowChrome(w);
+                }
+            }));
 
         var dialogService = new DialogService();
         var clipboardService = new ClipboardService();
-        _mainViewModel = new MainViewModel(settingsStore, dialogService, clipboardService, _loggerFactory);
+        _mainViewModel = new MainViewModel(settingsStore, preloadedSettings, dialogService, clipboardService, _loggerFactory);
 
         var mainWindow = new MainWindow(_mainViewModel);
+        AppIconService.ApplyToWindow(mainWindow);
         MainWindow = mainWindow;
         mainWindow.Show();
+        ThemeService.ApplyWindowChrome(mainWindow);
     }
 
     protected override void OnExit(ExitEventArgs e)
