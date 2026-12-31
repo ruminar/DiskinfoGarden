@@ -275,8 +275,16 @@
       <!-- Right Pane: Direct Subfolders & Files -->
       <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}" Padding="0">
         <DockPanel>
-          <Border DockPanel.Dock="Top" Background="{DynamicResource BgSubtleBrush}" Padding="10,6" BorderBrush="{DynamicResource BorderBrushLight}" BorderThickness="0,0,0,1">
-            <TextBlock Text="{Binding SelectedFolderHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+          <Border DockPanel.Dock="Top" Background="{DynamicResource BgSubtleBrush}" Padding="10,5" BorderBrush="{DynamicResource BorderBrushLight}" BorderThickness="0,0,0,1">
+            <DockPanel>
+              <ToggleButton DockPanel.Dock="Right"
+                            Content="最大項目基準"
+                            IsChecked="{Binding ScaleDetailBarByMaxItem, Mode=TwoWay}"
+                            Style="{StaticResource TogglePillButtonStyle}"
+                            Margin="8,0,0,0"
+                            ToolTip="ONにするとバーの長さをこのフォルダ内の最大項目＝100%基準で表示します（数値％はフォルダ合計に対する占有率のまま）" />
+              <TextBlock Text="{Binding SelectedFolderHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </DockPanel>
           </Border>
 
           <DataGrid x:Name="DetailItemsGrid"
@@ -315,14 +323,29 @@
                         <ColumnDefinition Width="56" />
                         <ColumnDefinition Width="*" />
                       </Grid.ColumnDefinitions>
+                      <!-- Folder-total scale bar -->
                       <Border Grid.Column="0"
                               Height="9"
                               CornerRadius="2"
                               Background="{DynamicResource BarTrackBrush}"
                               ClipToBounds="True"
-                              VerticalAlignment="Center">
+                              VerticalAlignment="Center"
+                              Visibility="{Binding DataContext.ScaleDetailBarByMaxItem, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InvBoolToVis}}">
                         <Border HorizontalAlignment="Left"
                                 Width="{Binding RatioBarWidth}"
+                                Background="{DynamicResource BarFillBrush}" />
+                      </Border>
+
+                      <!-- Max-item 100% relative scale bar -->
+                      <Border Grid.Column="0"
+                              Height="9"
+                              CornerRadius="2"
+                              Background="{DynamicResource BarTrackBrush}"
+                              ClipToBounds="True"
+                              VerticalAlignment="Center"
+                              Visibility="{Binding DataContext.ScaleDetailBarByMaxItem, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVis}}">
+                        <Border HorizontalAlignment="Left"
+                                Width="{Binding RelativeToMaxBarWidth}"
                                 Background="{DynamicResource BarFillBrush}" />
                       </Border>
                       <TextBlock Grid.Column="1" Text="{Binding RatioPercentText}" TextAlignment="Right" FontSize="11" Margin="4,0,0,0" VerticalAlignment="Center" />

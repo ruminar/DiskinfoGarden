@@ -94,15 +94,23 @@ public sealed class FolderDetailItemViewModel
     public string TypeLabel { get; }
     public long SizeBytes { get; }
     public long FolderTotalSizeBytes { get; }
+    public long MaxItemSizeBytes { get; }
     public string FormattedSize => ByteSizeFormatter.Format(SizeBytes);
     public double RatioPercent { get; }
     public string RatioPercentText => $"{RatioPercent:F1}%";
+    public double RelativeToMaxPercent =>
+        MaxItemSizeBytes > 0 ? Math.Clamp((double)SizeBytes / MaxItemSizeBytes, 0.0, 1.0) * 100.0 : 0.0;
     public double RatioBarWidth =>
-        SizeBytes <= 0 || RatioPercent <= 0
+        SizeBytes <= 0 || Math.Round(RatioPercent, 1, MidpointRounding.AwayFromZero) <= 0.0
             ? 0.0
             : Math.Min(BarTrackWidth, Math.Max(1.5, BarTrackWidth * (RatioPercent / 100.0)));
+    public double RelativeToMaxBarWidth =>
+        SizeBytes <= 0 || Math.Round(RelativeToMaxPercent, 1, MidpointRounding.AwayFromZero) <= 0.0
+            ? 0.0
+            : Math.Min(BarTrackWidth, Math.Max(1.5, BarTrackWidth * (RelativeToMaxPercent / 100.0)));
     public string RatioToolTip =>
-        $"このフォルダ合計（{ByteSizeFormatter.Format(FolderTotalSizeBytes)}）に対する占有率: {RatioPercent:F2}%（{FormattedSize}）";
+        $"このフォルダ合計（{ByteSizeFormatter.Format(FolderTotalSizeBytes)}）に対する占有率: {RatioPercent:F2}%（{FormattedSize}）\n" +
+        $"フォルダ内最大項目（{ByteSizeFormatter.Format(MaxItemSizeBytes)}）比: {RelativeToMaxPercent:F1}%";
     public DateTime LastWriteTimeLocal { get; }
     public string LastWriteText => LastWriteTimeLocal == default ? string.Empty : LastWriteTimeLocal.ToString("yyyy-MM-dd HH:mm");
     public DateTime LastWriteTimeUtc { get; }
@@ -110,7 +118,7 @@ public sealed class FolderDetailItemViewModel
     public bool CanRecycle => !IsNetwork;
     public DirectoryNode? DirectoryNode { get; }
 
-    public FolderDetailItemViewModel(DirectoryNode dir, long parentTotalSize, bool isNetwork)
+    public FolderDetailItemViewModel(DirectoryNode dir, long parentTotalSize, long maxItemSize, bool isNetwork)
     {
         DirectoryNode = dir;
         Name = dir.Name;
@@ -119,13 +127,14 @@ public sealed class FolderDetailItemViewModel
         TypeLabel = "フォルダ";
         SizeBytes = dir.TotalSize;
         FolderTotalSizeBytes = parentTotalSize;
+        MaxItemSizeBytes = maxItemSize;
         RatioPercent = parentTotalSize > 0 ? Math.Clamp((double)dir.TotalSize / parentTotalSize, 0.0, 1.0) * 100.0 : 0.0;
         LastWriteTimeUtc = dir.LastWriteTimeUtc;
         LastWriteTimeLocal = dir.LastWriteTimeUtc == default ? default : dir.LastWriteTimeUtc.ToLocalTime();
         IsNetwork = isNetwork;
     }
 
-    public FolderDetailItemViewModel(FileEntry file, string parentDirPath, long parentTotalSize, bool isNetwork)
+    public FolderDetailItemViewModel(FileEntry file, string parentDirPath, long parentTotalSize, long maxItemSize, bool isNetwork)
     {
         Name = file.Name;
         FullPath = Path.Combine(parentDirPath, file.Name);
@@ -134,6 +143,7 @@ public sealed class FolderDetailItemViewModel
         TypeLabel = string.IsNullOrEmpty(ext) ? "ファイル" : ext.TrimStart('.').ToUpperInvariant();
         SizeBytes = file.Size;
         FolderTotalSizeBytes = parentTotalSize;
+        MaxItemSizeBytes = maxItemSize;
         RatioPercent = parentTotalSize > 0 ? Math.Clamp((double)file.Size / parentTotalSize, 0.0, 1.0) * 100.0 : 0.0;
         LastWriteTimeUtc = file.LastWriteTimeUtc;
         LastWriteTimeLocal = file.LastWriteTimeUtc == default ? default : file.LastWriteTimeUtc.ToLocalTime();
@@ -195,6 +205,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
     [ObservableProperty] private string _summaryStorageBadge = string.Empty;
     [ObservableProperty] private string _selectedFolderHeader = "フォルダを選択してください";
     [ObservableProperty] private bool _splitDirectAndSubdirBar;
+    [ObservableProperty] private bool _scaleDetailBarByMaxItem;
 
     public DiskAnalysisViewModel(
         StorageProfileDetector profileDetector,
@@ -220,12 +231,18 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         _onIssuesUpdated = onIssuesUpdated;
 
         _splitDirectAndSubdirBar = getSettings().SplitTreeBarByDirectAndSubdir;
+        _scaleDetailBarByMaxItem = getSettings().ScaleDetailBarByMaxItem;
         RefreshDrives();
     }
 
     partial void OnSplitDirectAndSubdirBarChanged(bool value)
     {
         _getSettings().SplitTreeBarByDirectAndSubdir = value;
+    }
+
+    partial void OnScaleDetailBarByMaxItemChanged(bool value)
+    {
+        _getSettings().ScaleDetailBarByMaxItem = value;
     }
 
     partial void OnSelectedDriveChanged(DriveItemViewModel? value)
@@ -601,17 +618,34 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         SelectedFolderHeader = $"{fullPath}  ({ByteSizeFormatter.Format(node.TotalSize)} / {node.TotalFileCount:N0} ファイル)";
         bool isNetwork = LongPathHelper.IsNetworkPath(fullPath);
 
-        var items = new List<FolderDetailItemViewModel>(node.Subdirectories.Count + (node.DirectFiles?.Count ?? 0));
-        foreach (var sub in node.Subdirectories)
-        {
-            items.Add(new FolderDetailItemViewModel(sub, node.TotalSize, isNetwork));
-        }
-
         var settings = _getSettings();
         var files = DiskUsageAnalyzer.LoadDirectFilesOnDemand(node, settings.ExcludePatterns, false);
+
+        long maxItemSize = 0;
+        foreach (var sub in node.Subdirectories)
+        {
+            if (sub.TotalSize > maxItemSize)
+            {
+                maxItemSize = sub.TotalSize;
+            }
+        }
         foreach (var file in files)
         {
-            items.Add(new FolderDetailItemViewModel(file, fullPath, node.TotalSize, isNetwork));
+            if (file.Size > maxItemSize)
+            {
+                maxItemSize = file.Size;
+            }
+        }
+
+        var items = new List<FolderDetailItemViewModel>(node.Subdirectories.Count + files.Count);
+        foreach (var sub in node.Subdirectories)
+        {
+            items.Add(new FolderDetailItemViewModel(sub, node.TotalSize, maxItemSize, isNetwork));
+        }
+
+        foreach (var file in files)
+        {
+            items.Add(new FolderDetailItemViewModel(file, fullPath, node.TotalSize, maxItemSize, isNetwork));
         }
 
         items.Sort(static (a, b) => b.SizeBytes.CompareTo(a.SizeBytes));

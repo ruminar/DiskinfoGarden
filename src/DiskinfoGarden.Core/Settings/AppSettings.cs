@@ -35,6 +35,7 @@ public sealed class AppSettings
     public AppThemeMode ThemeMode { get; set; } = AppThemeMode.System;
     public bool AutoCheckUpdatesOnStartup { get; set; } = true;
     public bool SplitTreeBarByDirectAndSubdir { get; set; } = false;
+    public bool ScaleDetailBarByMaxItem { get; set; } = false;
 
     public double WindowWidth { get; set; } = 1280;
     public double WindowHeight { get; set; } = 820;
@@ -74,6 +75,7 @@ public sealed class AppSettings
             ThemeMode = ThemeMode,
             AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup,
             SplitTreeBarByDirectAndSubdir = SplitTreeBarByDirectAndSubdir,
+            ScaleDetailBarByMaxItem = ScaleDetailBarByMaxItem,
             WindowWidth = WindowWidth,
             WindowHeight = WindowHeight,
             WindowLeft = WindowLeft,
