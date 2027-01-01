@@ -39,6 +39,7 @@ public interface IDialogService
         string logsDirectoryPath,
         string currentVersionText,
         Action onClearRecentPaths,
+        Action onClearScanCache,
         Func<Task<string>> onCheckUpdatesAsync);
     bool ShowUpdateAvailableDialog(UpdateReleaseInfo release, Version currentVersion, string updatesStagingDir);
     void ShowInfo(string title, string message);
@@ -107,6 +108,7 @@ public sealed class DialogService : IDialogService
         string logsDirectoryPath,
         string currentVersionText,
         Action onClearRecentPaths,
+        Action onClearScanCache,
         Func<Task<string>> onCheckUpdatesAsync)
     {
         var vm = new SettingsViewModel(
@@ -114,6 +116,7 @@ public sealed class DialogService : IDialogService
             logsDirectoryPath,
             currentVersionText,
             onClearRecentPaths,
+            onClearScanCache,
             onCheckUpdatesAsync);
         var window = new SettingsDialog
         {

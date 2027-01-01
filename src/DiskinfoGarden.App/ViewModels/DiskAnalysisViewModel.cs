@@ -166,6 +166,8 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
 
     private CancellationTokenSource? _cts;
     private DiskAnalysisResult? _lastResult;
+    private readonly DiskAnalysisCache _cache = new();
+    private bool _suppressPathAutoRestore;
 
     public ObservableCollection<DriveItemViewModel> AvailableDrives { get; } = [];
     public ObservableCollection<DirectoryTreeRowViewModel> TreeRows { get; } = [];
@@ -206,6 +208,38 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
     [ObservableProperty] private string _selectedFolderHeader = "フォルダを選択してください";
     [ObservableProperty] private bool _splitDirectAndSubdirBar;
     [ObservableProperty] private bool _scaleDetailBarByMaxItem;
+    [ObservableProperty] private string _lastScanText = "-";
+    [ObservableProperty] private bool _isShowingCachedResult;
+    [ObservableProperty] private bool _isCurrentResultCached;
+    [ObservableProperty] private int _cachedEntryCount;
+
+    public bool HasCachedEntries => CachedEntryCount > 0;
+    public string ClearCacheButtonText => $"キャッシュ解放 ({CachedEntryCount})";
+    public bool ShowCacheStatusBadge => IsShowingCachedResult || IsCurrentResultCached;
+    public string CacheStatusBadgeText => IsShowingCachedResult
+        ? "キャッシュ表示"
+        : IsCurrentResultCached
+            ? "キャッシュ済"
+            : string.Empty;
+
+    partial void OnIsShowingCachedResultChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowCacheStatusBadge));
+        OnPropertyChanged(nameof(CacheStatusBadgeText));
+    }
+
+    partial void OnIsCurrentResultCachedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowCacheStatusBadge));
+        OnPropertyChanged(nameof(CacheStatusBadgeText));
+    }
+
+    partial void OnCachedEntryCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(HasCachedEntries));
+        OnPropertyChanged(nameof(ClearCacheButtonText));
+        ClearAllCachesCommand.NotifyCanExecuteChanged();
+    }
 
     public DiskAnalysisViewModel(
         StorageProfileDetector profileDetector,
@@ -247,10 +281,28 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
 
     partial void OnSelectedDriveChanged(DriveItemViewModel? value)
     {
-        if (value is not null && !IsScanning)
+        if (value is null || IsScanning)
+        {
+            return;
+        }
+
+        _suppressPathAutoRestore = true;
+        try
         {
             TargetPath = value.Path;
-            UpdateDriveSummaryPreview(value.Summary);
+        }
+        finally
+        {
+            _suppressPathAutoRestore = false;
+        }
+
+        if (_cache.TryGet(value.Path, out var cached))
+        {
+            RestoreCachedResult(cached);
+        }
+        else
+        {
+            ClearDisplayedResult(value.Summary);
         }
     }
 
@@ -285,7 +337,31 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
 
     private bool CanStartAnalysis() => !IsScanning && !string.IsNullOrWhiteSpace(TargetPath);
 
-    partial void OnTargetPathChanged(string value) => StartAnalysisCommand.NotifyCanExecuteChanged();
+    partial void OnTargetPathChanged(string value)
+    {
+        StartAnalysisCommand.NotifyCanExecuteChanged();
+
+        if (IsScanning || _suppressPathAutoRestore || string.IsNullOrWhiteSpace(value))
+        {
+            return;
+        }
+
+        if (_cache.TryGet(value, out var cached) && !ReferenceEquals(_lastResult, cached))
+        {
+            RestoreCachedResult(cached);
+        }
+    }
+
+    private bool CanClearAllCaches() => CachedEntryCount > 0;
+
+    [RelayCommand(CanExecute = nameof(CanClearAllCaches))]
+    public void ClearAllCaches()
+    {
+        _cache.Clear();
+        CachedEntryCount = 0;
+        IsShowingCachedResult = false;
+        IsCurrentResultCached = false;
+    }
 
     [RelayCommand(CanExecute = nameof(CanStartAnalysis))]
     private async Task StartAnalysisAsync()
@@ -324,6 +400,11 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
             throttle.Stop();
             _lastResult = result;
             HasResult = true;
+
+            bool isCached = _cache.UpdateAfterScan(path, result, settings.DiskAnalysisCacheThresholdSeconds);
+            CachedEntryCount = _cache.Count;
+            IsShowingCachedResult = false;
+            IsCurrentResultCached = isCached;
 
             ApplyResultToUi(result);
             _onIssuesUpdated(result.Issues);
@@ -555,6 +636,39 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         }
     }
 
+    private void RestoreCachedResult(DiskAnalysisResult cached)
+    {
+        _lastResult = cached;
+        HasResult = true;
+        IsShowingCachedResult = true;
+        IsCurrentResultCached = true;
+        ApplyResultToUi(cached);
+        _onIssuesUpdated(cached.Issues);
+        _onStatusUpdated(new ScanProgress(
+            "キャッシュ復元",
+            cached.ScannedFileCount,
+            cached.ScannedDirectoryCount,
+            cached.ScannedBytes,
+            cached.RootNode.GetFullPath(),
+            cached.Issues.Count,
+            cached.Elapsed), false);
+    }
+
+    private void ClearDisplayedResult(DriveSummary previewSummary)
+    {
+        _lastResult = null;
+        HasResult = false;
+        IsShowingCachedResult = false;
+        IsCurrentResultCached = false;
+        LastScanText = "-";
+        TreeRows.Clear();
+        DetailItems.Clear();
+        SelectedTreeRow = null;
+        SelectedFolderHeader = "フォルダを選択してください";
+        UpdateDriveSummaryPreview(previewSummary);
+        _onIssuesUpdated([]);
+    }
+
     private void UpdateDriveSummaryPreview(DriveSummary summary)
     {
         SummaryTotalText = ByteSizeFormatter.Format(summary.TotalBytes);
@@ -565,7 +679,14 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         SummaryScannedText = "-";
         SummaryUnmeasuredText = "-";
         SummaryScannedPercent = 0;
-        SummaryStorageBadge = summary.StorageType.ToString();
+        SummaryStorageBadge = summary.StorageType switch
+        {
+            StorageType.LocalSsd => "Local SSD",
+            StorageType.LocalHdd => "Local HDD",
+            StorageType.NetworkSmb => "Network SMB",
+            StorageType.Removable => "Removable",
+            _ => "Storage"
+        };
     }
 
     private void ApplyResultToUi(DiskAnalysisResult result)
@@ -591,6 +712,9 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
             StorageType.Removable => "Removable",
             _ => "Storage"
         };
+        LastScanText = result.ScannedAtUtc == default
+            ? "-"
+            : result.ScannedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
 
         TreeRows.Clear();
         long rootTotal = result.RootNode.TotalSize;

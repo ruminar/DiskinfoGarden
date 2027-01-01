@@ -182,6 +182,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly AppSettings _settings;
     private readonly string _logsDirectoryPath;
     private readonly Action _onClearRecentPaths;
+    private readonly Action _onClearScanCache;
     private readonly Func<Task<string>> _onCheckUpdatesAsync;
 
     [ObservableProperty]
@@ -195,6 +196,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private int _customHashConcurrency;
+
+    [ObservableProperty]
+    private int _diskAnalysisCacheThresholdSeconds;
 
     [ObservableProperty]
     private AppThemeMode _themeMode;
@@ -231,18 +235,21 @@ public sealed partial class SettingsViewModel : ObservableObject
         string logsDirectoryPath,
         string currentVersionText,
         Action onClearRecentPaths,
+        Action onClearScanCache,
         Func<Task<string>> onCheckUpdatesAsync)
     {
         _settings = workingCopy;
         _logsDirectoryPath = logsDirectoryPath;
         CurrentVersionText = currentVersionText;
         _onClearRecentPaths = onClearRecentPaths;
+        _onClearScanCache = onClearScanCache;
         _onCheckUpdatesAsync = onCheckUpdatesAsync;
 
         _excludePatternsText = string.Join(Environment.NewLine, workingCopy.ExcludePatterns);
         _ioConcurrencyMode = workingCopy.IoConcurrencyMode;
         _customEnumerationConcurrency = workingCopy.CustomEnumerationConcurrency;
         _customHashConcurrency = workingCopy.CustomHashConcurrency;
+        _diskAnalysisCacheThresholdSeconds = workingCopy.DiskAnalysisCacheThresholdSeconds;
         _themeMode = workingCopy.ThemeMode;
         _autoCheckUpdatesOnStartup = workingCopy.AutoCheckUpdatesOnStartup;
     }
@@ -261,6 +268,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _settings.IoConcurrencyMode = IoConcurrencyMode;
         _settings.CustomEnumerationConcurrency = Math.Clamp(CustomEnumerationConcurrency, 1, 32);
         _settings.CustomHashConcurrency = Math.Clamp(CustomHashConcurrency, 1, 32);
+        _settings.DiskAnalysisCacheThresholdSeconds = Math.Clamp(DiskAnalysisCacheThresholdSeconds, 0, 3600);
         _settings.ThemeMode = ThemeMode;
         _settings.AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup;
     }
@@ -309,5 +317,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         _onClearRecentPaths();
         StatusMessage = "最近使用したパス履歴をクリアしました。";
+    }
+
+    [RelayCommand]
+    private void ClearScanCache()
+    {
+        _onClearScanCache();
+        StatusMessage = "メモリ上のディスク分析スキャンキャッシュを一括解放しました。";
     }
 }

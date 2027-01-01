@@ -43,7 +43,8 @@ public sealed record DiskAnalysisResult(
     TimeSpan Elapsed,
     bool WasCancelled,
     bool AbortedByNetworkFailure,
-    bool IsDriveRootScan)
+    bool IsDriveRootScan,
+    DateTime ScannedAtUtc = default)
 {
     public long UnmeasuredOrSystemBytes =>
         IsDriveRootScan && DriveSummary.UsedBytes > ScannedBytes

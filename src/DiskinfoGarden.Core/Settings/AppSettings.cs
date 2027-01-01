@@ -36,6 +36,7 @@ public sealed class AppSettings
     public bool AutoCheckUpdatesOnStartup { get; set; } = true;
     public bool SplitTreeBarByDirectAndSubdir { get; set; } = false;
     public bool ScaleDetailBarByMaxItem { get; set; } = false;
+    public int DiskAnalysisCacheThresholdSeconds { get; set; } = 20;
 
     public double WindowWidth { get; set; } = 1280;
     public double WindowHeight { get; set; } = 820;
@@ -76,6 +77,7 @@ public sealed class AppSettings
             AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup,
             SplitTreeBarByDirectAndSubdir = SplitTreeBarByDirectAndSubdir,
             ScaleDetailBarByMaxItem = ScaleDetailBarByMaxItem,
+            DiskAnalysisCacheThresholdSeconds = DiskAnalysisCacheThresholdSeconds,
             WindowWidth = WindowWidth,
             WindowHeight = WindowHeight,
             WindowLeft = WindowLeft,
@@ -190,6 +192,7 @@ public sealed class SettingsStore
 
         settings.CustomEnumerationConcurrency = Math.Clamp(settings.CustomEnumerationConcurrency, 1, 32);
         settings.CustomHashConcurrency = Math.Clamp(settings.CustomHashConcurrency, 1, 32);
+        settings.DiskAnalysisCacheThresholdSeconds = Math.Clamp(settings.DiskAnalysisCacheThresholdSeconds, 0, 3600);
         settings.ExcludePatterns ??= [];
         settings.RecentPaths ??= [];
         if (settings.RecentPaths.Count > 10)

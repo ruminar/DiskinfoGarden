@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="設定 - DiskinfoGarden"
         Width="560"
-        Height="610"
+        Height="660"
         ResizeMode="NoResize"
         Background="{DynamicResource BgMainBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}"
@@ -54,6 +54,13 @@
           <TextBox Grid.Column="4" Text="{Binding CustomHashConcurrency, UpdateSourceTrigger=PropertyChanged}" />
         </Grid>
 
+        <TextBlock Text="ディスク分析結果キャッシュ（アプリ終了時に破棄）" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,14" VerticalAlignment="Center">
+          <TextBlock Text="キャッシュ対象の所要時間:" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBox Text="{Binding DiskAnalysisCacheThresholdSeconds, UpdateSourceTrigger=PropertyChanged}" Width="66" Margin="0,0,6,0" />
+          <TextBlock Text="秒超（初期値: 20秒）" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+        </StackPanel>
+
         <TextBlock Text="自動アップデート" FontWeight="SemiBold" Margin="0,0,0,6" />
         <CheckBox Content="起動時に自動でアップデートを確認する（GitHub Releases）"
                   IsChecked="{Binding AutoCheckUpdatesOnStartup}"
@@ -68,12 +75,14 @@
         </StackPanel>
 
         <TextBlock Text="メンテナンス・ログ" FontWeight="SemiBold" Margin="0,0,0,6" />
-        <StackPanel Orientation="Horizontal">
+        <WrapPanel Orientation="Horizontal">
           <Button Content="ログ保存先を開く" Style="{StaticResource SecondaryButtonStyle}"
-                  Command="{Binding OpenLogsFolderCommand}" Margin="0,0,8,0" />
+                  Command="{Binding OpenLogsFolderCommand}" Margin="0,0,8,6" />
+          <Button Content="キャッシュを一括解放" Style="{StaticResource SecondaryButtonStyle}"
+                  Command="{Binding ClearScanCacheCommand}" Margin="0,0,8,6" />
           <Button Content="最近使ったパス履歴をクリア" Style="{StaticResource SecondaryButtonStyle}"
-                  Command="{Binding ClearRecentPathsCommand}" />
-        </StackPanel>
+                  Command="{Binding ClearRecentPathsCommand}" Margin="0,0,0,6" />
+        </WrapPanel>
       </StackPanel>
     </ScrollViewer>
 

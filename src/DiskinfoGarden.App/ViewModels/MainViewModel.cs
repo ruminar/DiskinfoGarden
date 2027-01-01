@@ -230,6 +230,7 @@ public sealed partial class MainViewModel : ObservableObject
             _settingsStore.LogsDirectoryPath,
             AppVersionText,
             () => copy.RecentPaths.Clear(),
+            () => DiskAnalysis.ClearAllCaches(),
             () => CheckForUpdatesAsync(automatic: false)))
         {
             Settings = copy;

@@ -190,7 +190,8 @@ public sealed class DiskUsageAnalyzer
             Elapsed: stopwatch.Elapsed,
             WasCancelled: cancellationToken.IsCancellationRequested,
             AbortedByNetworkFailure: abortedByNetwork,
-            IsDriveRootScan: isDriveRoot);
+            IsDriveRootScan: isDriveRoot,
+            ScannedAtUtc: DateTime.UtcNow);
     }
 
     public static IReadOnlyList<FileEntry> LoadDirectFilesOnDemand(
