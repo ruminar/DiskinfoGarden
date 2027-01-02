@@ -11,95 +11,123 @@
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
-    <!-- Target Specification Bar -->
+    <!-- Target Specification Bar (Unified Editable Target Dropdown) -->
     <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Margin="0,0,0,10">
       <Grid>
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="260" />
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
 
-        <TextBlock Grid.Column="0" Text="ドライブ:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" />
-
-        <ComboBox Grid.Column="1"
-                  ItemsSource="{Binding AvailableDrives}"
-                  SelectedItem="{Binding SelectedDrive}"
-                  IsEnabled="{Binding IsScanning, Converter={StaticResource InvBool}}"
-                  Margin="0,0,6,0">
-          <ComboBox.ItemTemplate>
-            <DataTemplate>
-              <Grid HorizontalAlignment="Stretch" Margin="0,2">
-                <Grid.RowDefinitions>
-                  <RowDefinition Height="Auto" />
-                  <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <DockPanel Grid.Row="0">
-                  <Border DockPanel.Dock="Right" Background="{DynamicResource AccentSoftBrush}" CornerRadius="3" Padding="4,1" Margin="6,0,0,0">
-                    <TextBlock Text="{Binding StorageBadge}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" />
-                  </Border>
-                  <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                </DockPanel>
-                <StackPanel Grid.Row="1" Margin="0,2,0,0">
-                  <ProgressBar Minimum="0" Maximum="100" Value="{Binding UsedPercent, Mode=OneWay}" Height="5"
-                               Foreground="{DynamicResource BarFillBrush}" Background="{DynamicResource BarTrackBrush}" BorderThickness="0" />
-                  <TextBlock Text="{Binding CapacityText}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
-                </StackPanel>
-              </Grid>
-            </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
-
-        <Button Grid.Column="2" Content="↻" ToolTip="ドライブ一覧を更新" Style="{StaticResource SecondaryButtonStyle}"
-                Command="{Binding RefreshDrivesCommand}" Margin="0,0,10,0" Padding="8,5" />
+        <TextBlock Grid.Column="0" Text="分析対象:" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" />
 
         <ComboBox x:Name="TargetPathComboBox"
-                  Grid.Column="3"
+                  Grid.Column="1"
+                  Height="32"
                   IsEditable="True"
                   IsTextSearchEnabled="False"
-                  MaxDropDownHeight="320"
-                  ItemsSource="{Binding RecentPaths}"
+                  TextSearch.TextPath="Path"
+                  MaxDropDownHeight="380"
+                  ItemsSource="{Binding TargetItems}"
                   Text="{Binding TargetPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                   IsEnabled="{Binding IsScanning, Converter={StaticResource InvBool}}"
-                  ToolTip="ローカルフォルダまたはUNCパス（\\server\share）を入力、または候補から選択"
+                  ToolTip="ドライブまたは保存済みパスを選択、あるいはローカルパス／UNCパス（\\server\share）を直接入力"
                   SelectionChanged="OnTargetPathSelectionChanged"
                   KeyDown="OnTargetPathKeyDown"
                   Margin="0,0,6,0">
           <ComboBox.ItemTemplate>
             <DataTemplate>
-              <DockPanel LastChildFill="True">
-                <Button DockPanel.Dock="Right"
-                        Content="×"
-                        Style="{StaticResource DropdownItemDeleteButtonStyle}"
-                        Margin="8,0,0,0"
-                        ToolTip="この候補を履歴から削除"
-                        PreviewMouseLeftButtonDown="OnDeleteRecentPathMouseDown" />
-                <TextBlock Text="{Binding}"
-                           ToolTip="{Binding}"
-                           TextTrimming="CharacterEllipsis"
-                           VerticalAlignment="Center" />
-              </DockPanel>
+              <StackPanel>
+                <!-- Section divider before saved paths -->
+                <Border Visibility="{Binding ShowTopDivider, Converter={StaticResource BoolToVis}}"
+                        BorderBrush="{DynamicResource BorderBrushLight}"
+                        BorderThickness="0,1,0,0"
+                        Margin="0,2,0,5"
+                        Padding="0,4,0,0">
+                  <TextBlock Text="保存済みパス（UNC共有・フォルダ）"
+                             FontSize="10"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource TextSecondaryBrush}" />
+                </Border>
+
+                <Grid HorizontalAlignment="Stretch" Margin="0,1">
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                  </Grid.RowDefinitions>
+
+                  <DockPanel Grid.Row="0" LastChildFill="True">
+                    <Button DockPanel.Dock="Right"
+                            Content="×"
+                            Style="{StaticResource DropdownItemDeleteButtonStyle}"
+                            Visibility="{Binding CanDelete, Converter={StaticResource BoolToVis}}"
+                            Margin="6,0,0,0"
+                            ToolTip="この候補を履歴から削除"
+                            PreviewMouseLeftButtonDown="OnDeleteRecentPathMouseDown" />
+
+                    <Border DockPanel.Dock="Right"
+                            Background="{DynamicResource AccentSoftBrush}"
+                            CornerRadius="3"
+                            Padding="5,1"
+                            Margin="6,0,0,0"
+                            VerticalAlignment="Center">
+                      <TextBlock Text="{Binding StorageBadge}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" />
+                    </Border>
+
+                    <Border DockPanel.Dock="Right"
+                            Visibility="{Binding IsCached, Converter={StaticResource BoolToVis}}"
+                            Background="{DynamicResource BgSubtleBrush}"
+                            BorderBrush="{DynamicResource BorderBrushLight}"
+                            BorderThickness="1"
+                            CornerRadius="3"
+                            Padding="5,0"
+                            Margin="6,0,0,0"
+                            VerticalAlignment="Center">
+                      <TextBlock Text="キャッシュ済" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </Border>
+
+                    <TextBlock Text="{Binding DisplayTitle}"
+                               ToolTip="{Binding Path}"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                  </DockPanel>
+
+                  <StackPanel Grid.Row="1"
+                              Visibility="{Binding HasCapacityBar, Converter={StaticResource BoolToVis}}"
+                              Margin="0,3,0,1">
+                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding UsedPercent, Mode=OneWay}" Height="5"
+                                 Foreground="{DynamicResource BarFillBrush}" Background="{DynamicResource BarTrackBrush}" BorderThickness="0" />
+                    <TextBlock Text="{Binding CapacityText}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0" />
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
             </DataTemplate>
           </ComboBox.ItemTemplate>
         </ComboBox>
 
-        <Button Grid.Column="4" Content="参照..." Style="{StaticResource SecondaryButtonStyle}"
+        <Button Grid.Column="2" Content="↻" ToolTip="ドライブ一覧を更新" Style="{StaticResource SecondaryButtonStyle}"
+                Command="{Binding RefreshDrivesCommand}"
+                IsEnabled="{Binding IsScanning, Converter={StaticResource InvBool}}"
+                Margin="0,0,6,0" Padding="9,5" />
+
+        <Button Grid.Column="3" Content="参照..." Style="{StaticResource SecondaryButtonStyle}"
                 Command="{Binding BrowseFolderCommand}"
                 IsEnabled="{Binding IsScanning, Converter={StaticResource InvBool}}"
                 Margin="0,0,8,0" />
 
-        <Button Grid.Column="5" Content="分析開始" Style="{StaticResource PrimaryButtonStyle}"
+        <Button Grid.Column="4" Content="分析開始" Style="{StaticResource PrimaryButtonStyle}"
                 Command="{Binding StartAnalysisCommand}" Margin="0,0,6,0" />
 
-        <Button Grid.Column="6" Content="キャンセル" Style="{StaticResource SecondaryButtonStyle}"
+        <Button Grid.Column="5" Content="キャンセル" Style="{StaticResource SecondaryButtonStyle}"
                 Command="{Binding CancelAnalysisCommand}" Margin="0,0,6,0" />
 
-        <Button Grid.Column="7" Content="CSV出力" Style="{StaticResource SecondaryButtonStyle}"
+        <Button Grid.Column="6" Content="CSV出力" Style="{StaticResource SecondaryButtonStyle}"
                 Command="{Binding ExportCsvCommand}" />
       </Grid>
     </Border>

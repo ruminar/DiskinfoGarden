@@ -32,21 +32,22 @@ public partial class DiskAnalysisView : UserControl
 
     private void OnDeleteRecentPathMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: string path } &&
+        if (sender is FrameworkElement { DataContext: TargetDropdownItemViewModel item } &&
+            item.CanDelete &&
             DataContext is DiskAnalysisViewModel vm)
         {
             e.Handled = true;
-            vm.RemoveRecentPath(path);
+            vm.RemoveRecentPath(item.Path);
         }
     }
 
     private void OnTargetPathSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (e.AddedItems.Count > 0 &&
-            e.AddedItems[0] is string selectedPath &&
+            e.AddedItems[0] is TargetDropdownItemViewModel item &&
             DataContext is DiskAnalysisViewModel vm)
         {
-            vm.OnRecentPathSelected(selectedPath);
+            vm.OnTargetItemSelected(item.Path);
         }
     }
 

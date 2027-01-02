@@ -14,26 +14,64 @@ using Microsoft.Extensions.Logging;
 
 namespace DiskinfoGarden.App.ViewModels;
 
-public sealed class DriveItemViewModel
+public sealed class TargetDropdownItemViewModel
 {
-    public DriveSummary Summary { get; }
-    public string Path => Summary.Path;
-    public string DisplayTitle => string.IsNullOrWhiteSpace(Summary.VolumeLabel)
-        ? Summary.Path
-        : $"{Summary.Path} ({Summary.VolumeLabel})";
-    public string CapacityText =>
-        $"空き {ByteSizeFormatter.Format(Summary.FreeBytes)} / {ByteSizeFormatter.Format(Summary.TotalBytes)}";
-    public double UsedPercent => Summary.UsedRatio * 100.0;
-    public string StorageBadge => Summary.StorageType switch
-    {
-        StorageType.LocalSsd => "SSD",
-        StorageType.LocalHdd => "HDD",
-        StorageType.NetworkSmb => "SMB",
-        StorageType.Removable => "USB",
-        _ => "DISK"
-    };
+    public string Path { get; }
+    public bool IsDrive { get; }
+    public bool CanDelete => !IsDrive;
+    public bool ShowTopDivider { get; }
+    public bool IsCached { get; }
+    public DriveSummary? DriveSummary { get; }
 
-    public DriveItemViewModel(DriveSummary summary) => Summary = summary;
+    public bool HasCapacityBar => DriveSummary is { TotalBytes: > 0 };
+
+    public string DisplayTitle =>
+        IsDrive && DriveSummary is not null && !string.IsNullOrWhiteSpace(DriveSummary.VolumeLabel)
+            ? $"{Path} ({DriveSummary.VolumeLabel})"
+            : Path;
+
+    public string CapacityText =>
+        DriveSummary is { TotalBytes: > 0 }
+            ? $"空き {ByteSizeFormatter.Format(DriveSummary.FreeBytes)} / {ByteSizeFormatter.Format(DriveSummary.TotalBytes)}"
+            : string.Empty;
+
+    public double UsedPercent => DriveSummary?.UsedRatio * 100.0 ?? 0.0;
+
+    public string StorageBadge
+    {
+        get
+        {
+            if (DriveSummary is not null)
+            {
+                return DriveSummary.StorageType switch
+                {
+                    StorageType.LocalSsd => "SSD",
+                    StorageType.LocalHdd => "HDD",
+                    StorageType.NetworkSmb => "SMB",
+                    StorageType.Removable => "USB",
+                    _ => "DISK"
+                };
+            }
+
+            return LongPathHelper.IsUncPath(Path) ? "SMB" : "フォルダ";
+        }
+    }
+
+    public TargetDropdownItemViewModel(
+        string path,
+        bool isDrive,
+        DriveSummary? driveSummary,
+        bool isCached,
+        bool showTopDivider = false)
+    {
+        Path = path;
+        IsDrive = isDrive;
+        DriveSummary = driveSummary;
+        IsCached = isCached;
+        ShowTopDivider = showTopDivider;
+    }
+
+    public override string ToString() => Path;
 }
 
 public sealed partial class DirectoryTreeRowViewModel : ObservableObject
@@ -168,15 +206,12 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
     private CancellationTokenSource? _cts;
     private DiskAnalysisResult? _lastResult;
     private readonly DiskAnalysisCache _cache = new();
+    private readonly List<DriveSummary> _detectedDrives = [];
     private bool _suppressPathAutoRestore;
 
-    public ObservableCollection<DriveItemViewModel> AvailableDrives { get; } = [];
-    public ObservableCollection<string> RecentPaths { get; } = [];
+    public ObservableCollection<TargetDropdownItemViewModel> TargetItems { get; } = [];
     public ObservableCollection<DirectoryTreeRowViewModel> TreeRows { get; } = [];
     public ObservableCollection<FolderDetailItemViewModel> DetailItems { get; } = [];
-
-    [ObservableProperty]
-    private DriveItemViewModel? _selectedDrive;
 
     [ObservableProperty]
     private string _targetPath = string.Empty;
@@ -271,23 +306,68 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         var settings = getSettings();
         _splitDirectAndSubdirBar = settings.SplitTreeBarByDirectAndSubdir;
         _scaleDetailBarByMaxItem = settings.ScaleDetailBarByMaxItem;
-        SyncRecentPathsFromSettings();
         RefreshDrives();
     }
 
     public void SyncRecentPathsFromSettings()
     {
+        RebuildTargetItems();
+    }
+
+    private void RebuildTargetItems()
+    {
         var currentText = TargetPath;
         _suppressPathAutoRestore = true;
         try
         {
-            RecentPaths.Clear();
-            foreach (var path in _getSettings().RecentPaths)
+            TargetItems.Clear();
+
+            var drivePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var drive in _detectedDrives)
             {
-                if (!string.IsNullOrWhiteSpace(path))
+                drivePaths.Add(LongPathHelper.NormalizeDirectoryPath(drive.Path));
+                bool isCached = _cache.Contains(drive.Path);
+                TargetItems.Add(new TargetDropdownItemViewModel(
+                    path: drive.Path,
+                    isDrive: true,
+                    driveSummary: drive,
+                    isCached: isCached,
+                    showTopDivider: false));
+            }
+
+            bool addedFirstSaved = false;
+            foreach (var saved in _getSettings().RecentPaths)
+            {
+                if (string.IsNullOrWhiteSpace(saved))
                 {
-                    RecentPaths.Add(path);
+                    continue;
                 }
+
+                string norm;
+                try
+                {
+                    norm = LongPathHelper.NormalizeDirectoryPath(saved);
+                }
+                catch
+                {
+                    norm = saved.Trim();
+                }
+
+                if (drivePaths.Contains(norm))
+                {
+                    continue;
+                }
+
+                bool isCached = _cache.TryGet(saved, out var cachedResult);
+                DriveSummary? summary = cachedResult?.DriveSummary;
+
+                TargetItems.Add(new TargetDropdownItemViewModel(
+                    path: saved,
+                    isDrive: false,
+                    driveSummary: summary,
+                    isCached: isCached,
+                    showTopDivider: !addedFirstSaved && _detectedDrives.Count > 0));
+                addedFirstSaved = true;
             }
 
             if (TargetPath != currentText)
@@ -311,7 +391,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         var trimmed = path.Trim();
         var settings = _getSettings();
         settings.AddRecentPath(trimmed);
-        SyncRecentPathsFromSettings();
+        RebuildTargetItems();
         _onSaveSettings();
     }
 
@@ -322,34 +402,13 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
             return;
         }
 
-        var currentText = TargetPath;
         var settings = _getSettings();
         if (!settings.RemoveRecentPath(path))
         {
             return;
         }
 
-        _suppressPathAutoRestore = true;
-        try
-        {
-            for (int i = RecentPaths.Count - 1; i >= 0; i--)
-            {
-                if (string.Equals(RecentPaths[i], path, StringComparison.OrdinalIgnoreCase))
-                {
-                    RecentPaths.RemoveAt(i);
-                }
-            }
-
-            if (TargetPath != currentText)
-            {
-                TargetPath = currentText;
-            }
-        }
-        finally
-        {
-            _suppressPathAutoRestore = false;
-        }
-
+        RebuildTargetItems();
         _onSaveSettings();
     }
 
@@ -363,33 +422,6 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         _getSettings().ScaleDetailBarByMaxItem = value;
     }
 
-    partial void OnSelectedDriveChanged(DriveItemViewModel? value)
-    {
-        if (value is null || IsScanning)
-        {
-            return;
-        }
-
-        _suppressPathAutoRestore = true;
-        try
-        {
-            TargetPath = value.Path;
-        }
-        finally
-        {
-            _suppressPathAutoRestore = false;
-        }
-
-        if (_cache.TryGet(value.Path, out var cached))
-        {
-            RestoreCachedResult(cached);
-        }
-        else
-        {
-            ClearDisplayedResult(value.Summary);
-        }
-    }
-
     partial void OnSelectedTreeRowChanged(DirectoryTreeRowViewModel? value)
     {
         LoadDetailItemsForNode(value?.Node);
@@ -398,15 +430,36 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
     [RelayCommand]
     private void RefreshDrives()
     {
-        var previousPath = SelectedDrive?.Path;
-        AvailableDrives.Clear();
+        _detectedDrives.Clear();
         foreach (var drive in _profileDetector.GetAvailableDrives())
         {
-            AvailableDrives.Add(new DriveItemViewModel(drive));
+            _detectedDrives.Add(drive);
         }
 
-        SelectedDrive = AvailableDrives.FirstOrDefault(d => string.Equals(d.Path, previousPath, StringComparison.OrdinalIgnoreCase))
-            ?? AvailableDrives.FirstOrDefault();
+        RebuildTargetItems();
+
+        if (string.IsNullOrWhiteSpace(TargetPath) && _detectedDrives.Count > 0)
+        {
+            var firstDrive = _detectedDrives[0];
+            _suppressPathAutoRestore = true;
+            try
+            {
+                TargetPath = firstDrive.Path;
+            }
+            finally
+            {
+                _suppressPathAutoRestore = false;
+            }
+
+            if (_cache.TryGet(firstDrive.Path, out var cached))
+            {
+                RestoreCachedResult(cached);
+            }
+            else
+            {
+                ClearDisplayedResult(firstDrive);
+            }
+        }
     }
 
     [RelayCommand]
@@ -425,11 +478,11 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
             {
                 _suppressPathAutoRestore = false;
             }
-            OnRecentPathSelected(selected);
+            OnTargetItemSelected(selected);
         }
     }
 
-    public void OnRecentPathSelected(string? selectedPath)
+    public void OnTargetItemSelected(string? selectedPath)
     {
         if (IsScanning || _suppressPathAutoRestore || string.IsNullOrWhiteSpace(selectedPath))
         {
@@ -475,6 +528,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         CachedEntryCount = 0;
         IsShowingCachedResult = false;
         IsCurrentResultCached = false;
+        RebuildTargetItems();
     }
 
     [RelayCommand(CanExecute = nameof(CanStartAnalysis))]
@@ -519,6 +573,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
             CachedEntryCount = _cache.Count;
             IsShowingCachedResult = false;
             IsCurrentResultCached = isCached;
+            RebuildTargetItems();
 
             ApplyResultToUi(result);
             _onIssuesUpdated(result.Issues);
@@ -807,9 +862,8 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         try
         {
             var normalized = LongPathHelper.NormalizeDirectoryPath(path);
-            matchedDrive = AvailableDrives
-                .FirstOrDefault(d => string.Equals(d.Path, normalized, StringComparison.OrdinalIgnoreCase))
-                ?.Summary;
+            matchedDrive = _detectedDrives
+                .FirstOrDefault(d => string.Equals(d.Path, normalized, StringComparison.OrdinalIgnoreCase));
         }
         catch
         {
