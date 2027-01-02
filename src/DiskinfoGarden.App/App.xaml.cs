@@ -5,6 +5,7 @@ using DiskinfoGarden.App.ViewModels;
 using DiskinfoGarden.App.Views;
 using DiskinfoGarden.Core.Localization;
 using DiskinfoGarden.Core.Settings;
+using DiskinfoGarden.Core.Updates;
 using Microsoft.Extensions.Logging;
 
 namespace DiskinfoGarden.App;
@@ -40,7 +41,8 @@ public partial class App : Application
 
         LocalizationService.Instance.ApplyLanguage(preloadedSettings.UiLanguage);
         ThemeService.ApplyTheme(preloadedSettings.ThemeMode);
-        AppIconService.Initialize(AppContext.BaseDirectory);
+        var installRoot = GitHubUpdateService.ResolveInstallationRoot(AppContext.BaseDirectory);
+        AppIconService.Initialize(installRoot);
 
         EventManager.RegisterClassHandler(
             typeof(Window),

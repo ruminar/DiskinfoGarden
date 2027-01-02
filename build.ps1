@@ -3,12 +3,26 @@
     Release build, test, portable publish, and ZIP packaging script for DiskinfoGarden.
 
 .DESCRIPTION
-    Executes the full release pipeline from the repository root without modifying project structure:
+    Executes the full release pipeline from the repository root:
       1. Restore & Release build of DiskinfoGarden.sln
       2. Run xUnit test suite (DiskinfoGarden.Tests)
-      3. Publish Framework-dependent (.NET 11 Desktop Runtime) portable edition of DiskinfoGarden.App
+      3. Publish launcher (DiskinfoGarden.exe) + Framework-dependent (.NET 11) WPF app under app/versions/<version>/
       4. Validate runtimeconfig.json and ZIP contents (no bundled .NET runtime binaries in default mode)
       5. Package portable ZIP and SHA-256 checksum into dist/
+
+    Output structure:
+      DiskinfoGarden-<version>-win-x64-portable/
+      ├── DiskinfoGarden.exe
+      ├── app.ico
+      ├── LICENSE
+      ├── README.md
+      └── app/
+          └── versions/
+              └── <version>/
+                  ├── DiskinfoGarden.App.exe
+                  ├── DiskinfoGarden.App.dll
+                  ├── DiskinfoGarden.Core.dll
+                  └── (dependencies & JSON configs)
 
 .EXAMPLE
     .\build.ps1
@@ -17,7 +31,7 @@
 
 .EXAMPLE
     .\build.ps1 -SelfContained
-    Builds a larger self-contained single-file portable edition (bundles .NET 11 runtime).
+    Builds a larger self-contained portable edition (bundles .NET 11 runtime).
 
 .EXAMPLE
     .\build.ps1 -Version 0.2.0 -Runtime win-arm64
@@ -50,7 +64,10 @@ $repoRoot = $PSScriptRoot
 $solutionPath = Join-Path $repoRoot 'DiskinfoGarden.sln'
 $propsPath = Join-Path $repoRoot 'Directory.Build.props'
 $appProjectPath = Join-Path $repoRoot 'src\DiskinfoGarden.App\DiskinfoGarden.App.csproj'
+$launcherProjectPath = Join-Path $repoRoot 'src\DiskinfoGarden.Launcher\DiskinfoGarden.Launcher.csproj'
 $testProjectPath = Join-Path $repoRoot 'tests\DiskinfoGarden.Tests\DiskinfoGarden.Tests.csproj'
+$iconSourcePath = Join-Path $repoRoot 'src\DiskinfoGarden.App\Assets\app.ico'
+$readmeSourcePath = Join-Path $repoRoot 'README.md'
 $licensePath = Join-Path $repoRoot 'LICENSE'
 $distDir = Join-Path $repoRoot 'dist'
 
@@ -91,10 +108,12 @@ $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
 $resolvedVersion = Resolve-Version -OverrideVersion $Version -DirectoryBuildPropsPath $propsPath
 $isSelfContained = $SelfContained.IsPresent
-$isSingleFile = $isSelfContained -and (-not $NoSingleFile.IsPresent)
+$isAppSingleFile = $isSelfContained -and (-not $NoSingleFile.IsPresent)
 $flavorSuffix = if ($isSelfContained) { 'portable-selfcontained' } else { 'portable' }
 $packageName = "DiskinfoGarden-$resolvedVersion-$Runtime-$flavorSuffix"
 $stageDir = Join-Path $distDir $packageName
+$appVersionDir = Join-Path $stageDir "app\versions\$resolvedVersion"
+$launcherTempDir = Join-Path $distDir (".launcher-stage-" + [guid]::NewGuid().ToString('N'))
 $zipPath = Join-Path $distDir "$packageName.zip"
 $shaPath = "$zipPath.sha256"
 
@@ -103,7 +122,7 @@ Write-Host "  Version        : $resolvedVersion"
 Write-Host "  Configuration  : $Configuration"
 Write-Host "  Runtime        : $Runtime"
 Write-Host "  Deployment     : $(if ($isSelfContained) { 'Self-Contained (.NET 11 bundled)' } else { 'Framework-Dependent (.NET 11 Desktop Runtime required)' })"
-Write-Host "  Single-File    : $isSingleFile"
+Write-Host "  Layout         : Launcher (DiskinfoGarden.exe) + app/versions/$resolvedVersion/"
 Write-Host "  Output ZIP     : $zipPath"
 
 # Build common version override arguments only if caller passed -Version explicitly
@@ -150,18 +169,18 @@ else {
     Write-Step '3/5 Skipping tests (-SkipTests)'
 }
 
-# 4. Publish Portable Edition
+# 4. Publish Portable Edition (Launcher + app/versions/<version>/)
 Write-Step "4/5 Publishing portable edition ($Runtime)"
 if (-not (Test-Path $distDir)) {
     New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 }
 if (Test-Path $stageDir) {
-    $stageExe = Join-Path $stageDir 'DiskinfoGarden.App.exe'
-    $runningFromStage = @(Get-Process -Name 'DiskinfoGarden.App' -ErrorAction SilentlyContinue | Where-Object {
-        try { $_.Path -and ($_.Path -ieq $stageExe) } catch { $false }
+    $stagePrefix = (Resolve-Path -LiteralPath $stageDir).Path.TrimEnd('\') + '\'
+    $runningFromStage = @(Get-Process -Name 'DiskinfoGarden', 'DiskinfoGarden.App' -ErrorAction SilentlyContinue | Where-Object {
+        try { $_.Path -and $_.Path.StartsWith($stagePrefix, [System.StringComparison]::OrdinalIgnoreCase) } catch { $false }
     })
     if ($runningFromStage.Count -gt 0) {
-        throw "展開済みフォルダ ($stageDir) の DiskinfoGarden.App.exe が起動中のため更新できません。アプリを終了してから再実行してください。"
+        throw "展開済みフォルダ ($stageDir) の DiskinfoGarden が起動中のため更新できません。アプリを終了してから再実行してください。"
     }
     Remove-Item -Path $stageDir -Recurse -Force
 }
@@ -172,36 +191,79 @@ if (Test-Path $shaPath) {
     Remove-Item -Path $shaPath -Force
 }
 
-$selfContainedArg = if ($isSelfContained) { 'true' } else { 'false' }
-$publishArgs = @(
-    'publish', $appProjectPath,
-    '-c', $Configuration,
-    '-r', $Runtime,
-    '--self-contained', $selfContainedArg,
-    '-o', $stageDir,
-    '-p:DebugType=none',
-    '-p:DebugSymbols=false',
-    '-p:PublishReadyToRun=false'
-) + $versionProps
+New-Item -ItemType Directory -Path $appVersionDir -Force | Out-Null
+New-Item -ItemType Directory -Path $launcherTempDir -Force | Out-Null
 
-if ($isSingleFile) {
-    $publishArgs += '-p:PublishSingleFile=true'
-    $publishArgs += '-p:IncludeNativeLibrariesForSelfExtract=true'
-    $publishArgs += '-p:EnableCompressionInSingleFile=true'
-}
-else {
-    $publishArgs += '-p:PublishSingleFile=false'
-}
+try {
+    $selfContainedArg = if ($isSelfContained) { 'true' } else { 'false' }
 
-if ($NoRestore) {
-    $publishArgs += '--no-restore'
-}
+    # 4a. Publish WPF application into app/versions/<version>/
+    $appPublishArgs = @(
+        'publish', $appProjectPath,
+        '-c', $Configuration,
+        '-r', $Runtime,
+        '--self-contained', $selfContainedArg,
+        '-o', $appVersionDir,
+        '-p:DebugType=none',
+        '-p:DebugSymbols=false',
+        '-p:PublishReadyToRun=false'
+    ) + $versionProps
 
-Invoke-DotNet $publishArgs
+    if ($isAppSingleFile) {
+        $appPublishArgs += '-p:PublishSingleFile=true'
+        $appPublishArgs += '-p:IncludeNativeLibrariesForSelfExtract=true'
+        $appPublishArgs += '-p:EnableCompressionInSingleFile=true'
+    }
+    else {
+        $appPublishArgs += '-p:PublishSingleFile=false'
+    }
+
+    if ($NoRestore) {
+        $appPublishArgs += '--no-restore'
+    }
+
+    Invoke-DotNet $appPublishArgs
+
+    # 4b. Publish lightweight single-file launcher (DiskinfoGarden.exe)
+    $launcherPublishArgs = @(
+        'publish', $launcherProjectPath,
+        '-c', $Configuration,
+        '-r', $Runtime,
+        '--self-contained', $selfContainedArg,
+        '-o', $launcherTempDir,
+        '-p:PublishSingleFile=true',
+        '-p:EnableSingleFileAnalyzer=false',
+        '-p:DebugType=none',
+        '-p:DebugSymbols=false',
+        '-p:PublishReadyToRun=false'
+    ) + $versionProps
+
+    if ($isSelfContained) {
+        $launcherPublishArgs += '-p:IncludeNativeLibrariesForSelfExtract=true'
+        $launcherPublishArgs += '-p:EnableCompressionInSingleFile=true'
+    }
+
+    if ($NoRestore) {
+        $launcherPublishArgs += '--no-restore'
+    }
+
+    Invoke-DotNet $launcherPublishArgs
+
+    $launcherExePath = Join-Path $launcherTempDir 'DiskinfoGarden.exe'
+    if (-not (Test-Path -LiteralPath $launcherExePath)) {
+        throw "Launcher executable not found: $launcherExePath"
+    }
+    Copy-Item -LiteralPath $launcherExePath -Destination (Join-Path $stageDir 'DiskinfoGarden.exe') -Force
+}
+finally {
+    if (Test-Path -LiteralPath $launcherTempDir) {
+        Remove-Item -LiteralPath $launcherTempDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 
 # Verify Framework-dependent (.NET 11 Windows Desktop Runtime) when not self-contained
 if (-not $isSelfContained) {
-    $runtimeConfigPath = Join-Path $stageDir 'DiskinfoGarden.App.runtimeconfig.json'
+    $runtimeConfigPath = Join-Path $appVersionDir 'DiskinfoGarden.App.runtimeconfig.json'
     if (-not (Test-Path -LiteralPath $runtimeConfigPath)) {
         throw "Missing expected runtimeconfig.json: $runtimeConfigPath"
     }
@@ -213,39 +275,16 @@ if (-not $isSelfContained) {
     }
 }
 
-# Copy LICENSE and generate portable README.txt
-if (Test-Path $licensePath) {
-    Copy-Item -Path $licensePath -Destination (Join-Path $stageDir 'LICENSE') -Force
+# Copy root-level app.ico, README.md, and LICENSE
+if (Test-Path -LiteralPath $iconSourcePath) {
+    Copy-Item -LiteralPath $iconSourcePath -Destination (Join-Path $stageDir 'app.ico') -Force
 }
-
-$runtimeNote = if ($isSelfContained) {
-    'Self-contained build (.NET 11 runtime bundled; no separate .NET runtime installation required).'
+if (Test-Path -LiteralPath $readmeSourcePath) {
+    Copy-Item -LiteralPath $readmeSourcePath -Destination (Join-Path $stageDir 'README.md') -Force
 }
-else {
-    'Framework-dependent build (requires .NET 11 Windows Desktop Runtime x64).'
+if (Test-Path -LiteralPath $licensePath) {
+    Copy-Item -LiteralPath $licensePath -Destination (Join-Path $stageDir 'LICENSE') -Force
 }
-
-$readmeLines = @(
-    "DiskinfoGarden $resolvedVersion ($Runtime)"
-    '========================================'
-    ''
-    "Package Type : $flavorSuffix"
-    "Runtime Note : $runtimeNote"
-    ''
-    'Quick Start:'
-    '  1. Install .NET 11 Windows Desktop Runtime (x64) if not already installed.'
-    '  2. Extract the entire ZIP archive to any local folder.'
-    '  3. Run DiskinfoGarden.App.exe.'
-    ''
-    'Settings & Logs:'
-    '  %LocalAppData%\DiskinfoGarden\settings.json'
-    '  %LocalAppData%\DiskinfoGarden\logs\app-YYYYMMDD.log'
-    ''
-    'License:'
-    '  See the LICENSE file included in this folder.'
-)
-$readmePath = Join-Path $stageDir 'README.txt'
-[System.IO.File]::WriteAllText($readmePath, ($readmeLines -join "`r`n") + "`r`n", [System.Text.UTF8Encoding]::new($false))
 
 # 5. Package ZIP, validate contents, and generate SHA-256 checksum
 Write-Step '5/5 Creating & validating ZIP archive and SHA-256 checksum in dist/'
@@ -272,23 +311,24 @@ finally {
 $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
 try {
     $rootPrefix = "$packageName/"
-    $requiredFiles = if ($isSelfContained) {
-        @('DiskinfoGarden.App.exe', 'README.txt', 'LICENSE')
-    }
-    else {
-        @(
-            'DiskinfoGarden.App.exe',
-            'DiskinfoGarden.App.dll',
-            'DiskinfoGarden.Core.dll',
-            'DiskinfoGarden.App.deps.json',
-            'DiskinfoGarden.App.runtimeconfig.json',
-            'README.txt',
-            'LICENSE'
+    $appPrefix = "${rootPrefix}app/versions/$resolvedVersion/"
+    $requiredEntries = @(
+        "${rootPrefix}DiskinfoGarden.exe",
+        "${rootPrefix}app.ico",
+        "${rootPrefix}README.md",
+        "${rootPrefix}LICENSE",
+        "${appPrefix}DiskinfoGarden.App.exe"
+    )
+    if (-not $isSelfContained) {
+        $requiredEntries += @(
+            "${appPrefix}DiskinfoGarden.App.dll",
+            "${appPrefix}DiskinfoGarden.Core.dll",
+            "${appPrefix}DiskinfoGarden.App.deps.json",
+            "${appPrefix}DiskinfoGarden.App.runtimeconfig.json"
         )
     }
 
-    foreach ($req in $requiredFiles) {
-        $entryPath = "$rootPrefix$req"
+    foreach ($entryPath in $requiredEntries) {
         if ($null -eq $archive.GetEntry($entryPath)) {
             throw "Required file missing from ZIP package: $entryPath"
         }

@@ -208,6 +208,42 @@ public sealed class UpdateAndSettingsTests : IDisposable
     }
 
     [Fact]
+    public void ResolveInstallationRoot_ResolvesVersionedLauncherLayoutAndKeepsFlatLayout()
+    {
+        var versionedAppDir = Path.Combine(_tempRoot, "DiskinfoGarden", "app", "versions", "0.1.1");
+        var expectedRoot = Path.Combine(_tempRoot, "DiskinfoGarden");
+        Assert.Equal(expectedRoot, GitHubUpdateService.ResolveInstallationRoot(versionedAppDir));
+
+        var flatAppDir = Path.Combine(_tempRoot, "FlatInstall");
+        Assert.Equal(flatAppDir, GitHubUpdateService.ResolveInstallationRoot(flatAppDir));
+    }
+
+    [Fact]
+    public void ExtractAndValidateZip_ReturnsLauncherRootForVersionedPackage()
+    {
+        var zipPath = Path.Combine(_tempRoot, "launcher-pkg.zip");
+        using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            using (var w = new StreamWriter(archive.CreateEntry("DiskinfoGarden-0.2.0-win-x64-portable/DiskinfoGarden.exe").Open()))
+            {
+                w.Write("launcher-stub");
+            }
+            using (var w = new StreamWriter(archive.CreateEntry("DiskinfoGarden-0.2.0-win-x64-portable/app/versions/0.2.0/DiskinfoGarden.App.exe").Open()))
+            {
+                w.Write("app-stub");
+            }
+        }
+
+        var extractedPayload = GitHubUpdateService.ExtractAndValidateZip(
+            zipPath,
+            Path.Combine(_tempRoot, "extract-launcher"),
+            GitHubUpdateService.DefaultExecutableName);
+
+        Assert.True(File.Exists(Path.Combine(extractedPayload, GitHubUpdateService.DefaultLauncherExecutableName)));
+        Assert.True(File.Exists(Path.Combine(extractedPayload, "app", "versions", "0.2.0", GitHubUpdateService.DefaultExecutableName)));
+    }
+
+    [Fact]
     public void SettingsStore_PersistsThemeModeAndAutoUpdateFlag()
     {
         var store = new SettingsStore(_tempRoot);

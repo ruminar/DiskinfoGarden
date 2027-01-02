@@ -244,7 +244,7 @@ public sealed partial class UpdateAvailableViewModel : ObservableObject
             DownloadStatusText = loc.Get("Update.LaunchingUpdater");
             GitHubUpdateService.LaunchDetachedSelfUpdater(
                 staged,
-                AppContext.BaseDirectory,
+                GitHubUpdateService.ResolveInstallationRoot(AppContext.BaseDirectory),
                 Environment.ProcessId);
             return true;
         }

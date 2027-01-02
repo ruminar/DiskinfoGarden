@@ -50,7 +50,24 @@
 
 1. 未導入の場合は **[.NET 11 Windows Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/11.0)** をインストールします。
 2. [GitHub Releases](https://github.com/ruminar/DiskinfoGarden/releases/latest) から最新の `DiskinfoGarden-<version>-win-x64-portable.zip` をダウンロードします。
-3. 任意のフォルダへ展開し、`DiskinfoGarden.App.exe` を起動します。
+3. 任意のフォルダへ展開し、トップフォルダ直下の **`DiskinfoGarden.exe`** を起動します（`app/versions/<version>/DiskinfoGarden.App.exe` は直接起動しないでください）。
+
+### ポータブルディレクトリ構成
+
+```text
+<展開先フォルダ>/
+├── DiskinfoGarden.exe             # 起動窓口（ランチャー / ランタイム非同梱）
+├── app.ico                        # アプリアイコン（ユーザー差し替え可能・自動更新で上書きしない）
+├── LICENSE
+├── README.md
+└── app/
+    └── versions/
+        └── <version>/             # WPFアプリ本体・依存DLL・設定JSON
+            ├── DiskinfoGarden.App.exe
+            ├── DiskinfoGarden.App.dll
+            ├── DiskinfoGarden.Core.dll
+            └── ...
+```
 
 設定ファイルとログは以下の場所へ保存されます：
 - 設定: `%LocalAppData%\DiskinfoGarden\settings.json`
@@ -114,7 +131,7 @@ dotnet run -c Release --project benchmarks/DiskinfoGarden.Benchmarks/DiskinfoGar
 
 1. Install **[.NET 11 Windows Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/11.0)** if not already installed.
 2. Download `DiskinfoGarden-<version>-win-x64-portable.zip` from [GitHub Releases](https://github.com/ruminar/DiskinfoGarden/releases/latest).
-3. Extract to any folder and run `DiskinfoGarden.App.exe`.
+3. Extract to any folder and run **`DiskinfoGarden.exe`** in the top folder.
 
 ### Build & Test from Source
 

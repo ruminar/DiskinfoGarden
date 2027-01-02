@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <AssemblyName>DiskinfoGarden</AssemblyName>
+    <PackageId>DiskinfoGarden.Launcher</PackageId>
+    <RootNamespace>DiskinfoGarden.Launcher</RootNamespace>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <ApplicationIcon>..\DiskinfoGarden.App\Assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>..\DiskinfoGarden.App\app.manifest</ApplicationManifest>
+  </PropertyGroup>
+</Project>

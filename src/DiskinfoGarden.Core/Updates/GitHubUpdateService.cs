@@ -30,6 +30,7 @@ public sealed record StagedUpdate(
 public sealed partial class GitHubUpdateService : IDisposable
 {
     public const string DefaultRepository = "ruminar/DiskinfoGarden";
+    public const string DefaultLauncherExecutableName = "DiskinfoGarden.exe";
     public const string DefaultExecutableName = "DiskinfoGarden.App.exe";
     public const long MaximumZipBytes = 256L * 1024 * 1024;
     public const long MaximumExtractedBytes = 512L * 1024 * 1024;
@@ -85,6 +86,41 @@ public sealed partial class GitHubUpdateService : IDisposable
         }
 
         return Version.TryParse(trimmed, out var parsed) ? parsed : null;
+    }
+
+    /// <summary>
+    /// Resolves the portable installation root directory.
+    /// When running from &lt;root&gt;\app\versions\&lt;version&gt;\DiskinfoGarden.App.exe, returns &lt;root&gt;.
+    /// Otherwise returns the normalized appBaseDirectory.
+    /// </summary>
+    public static string ResolveInstallationRoot(string appBaseDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(appBaseDirectory))
+        {
+            return appBaseDirectory;
+        }
+
+        try
+        {
+            var current = new DirectoryInfo(Path.GetFullPath(appBaseDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            var versionsDir = current.Parent;
+            var appDir = versionsDir?.Parent;
+            var installRoot = appDir?.Parent;
+            if (versionsDir is not null &&
+                appDir is not null &&
+                installRoot is not null &&
+                string.Equals(versionsDir.Name, "versions", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(appDir.Name, "app", StringComparison.OrdinalIgnoreCase))
+            {
+                return installRoot.FullName;
+            }
+
+            return current.FullName;
+        }
+        catch
+        {
+            return appBaseDirectory;
+        }
     }
 
     public static bool IsDevelopmentBuildDirectory(string appBaseDirectory)
@@ -314,6 +350,7 @@ public sealed partial class GitHubUpdateService : IDisposable
 
         long totalExtracted = 0;
         string? exeLocation = null;
+        string? launcherLocation = null;
 
         using var archive = ZipFile.OpenRead(zipFilePath);
         foreach (var entry in archive.Entries)
@@ -349,15 +386,31 @@ public sealed partial class GitHubUpdateService : IDisposable
 
             entry.ExtractToFile(destinationPath, overwrite: true);
 
-            if (string.Equals(Path.GetFileName(destinationPath), expectedExeName, StringComparison.OrdinalIgnoreCase))
+            var fileName = Path.GetFileName(destinationPath);
+            if (string.Equals(fileName, expectedExeName, StringComparison.OrdinalIgnoreCase))
             {
                 exeLocation = Path.GetDirectoryName(destinationPath);
+            }
+            else if (string.Equals(fileName, DefaultLauncherExecutableName, StringComparison.OrdinalIgnoreCase))
+            {
+                launcherLocation = Path.GetDirectoryName(destinationPath);
             }
         }
 
         if (string.IsNullOrEmpty(exeLocation))
         {
             throw new InvalidDataException($"更新パッケージ内に '{expectedExeName}' が見つかりませんでした。");
+        }
+
+        // Prefer launcher root if the package uses the versioned launcher layout
+        // (<root>/DiskinfoGarden.exe + <root>/app/versions/<ver>/DiskinfoGarden.App.exe).
+        if (!string.IsNullOrEmpty(launcherLocation))
+        {
+            var launcherPrefix = launcherLocation.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (exeLocation.StartsWith(launcherPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return launcherLocation;
+            }
         }
 
         return exeLocation;
@@ -367,8 +420,14 @@ public sealed partial class GitHubUpdateService : IDisposable
         StagedUpdate staged,
         string targetAppDirectory,
         int currentProcessId,
-        string executableName = DefaultExecutableName)
+        string? executableName = null)
     {
+        string effectiveTargetDir = ResolveInstallationRoot(targetAppDirectory);
+        bool isLauncherPayload = File.Exists(Path.Combine(staged.PayloadDirectory, DefaultLauncherExecutableName));
+        string effectiveExeName = executableName
+            ?? (isLauncherPayload ? DefaultLauncherExecutableName : DefaultExecutableName);
+        string newVersion = staged.Release.VersionString;
+
         string scriptPath = Path.Combine(staged.StagingRootDirectory, "apply-update.ps1");
         string script = """
             param(
@@ -376,6 +435,7 @@ public sealed partial class GitHubUpdateService : IDisposable
                 [string]$SourceDir,
                 [string]$TargetDir,
                 [string]$ExeName,
+                [string]$NewVersion,
                 [string]$StagingRoot
             )
             $ErrorActionPreference = 'Stop'
@@ -417,6 +477,21 @@ public sealed partial class GitHubUpdateService : IDisposable
                 }
             }
 
+            # For versioned launcher layout: record active version and clean obsolete version folders
+            if (-not [string]::IsNullOrWhiteSpace($NewVersion)) {
+                $versionsRoot = Join-Path $TargetDir 'app\versions'
+                $newVerExe = Join-Path (Join-Path $versionsRoot $NewVersion) 'DiskinfoGarden.App.exe'
+                if (Test-Path -LiteralPath $newVerExe) {
+                    $verFile = Join-Path $TargetDir 'app\current-version.txt'
+                    [System.IO.File]::WriteAllText($verFile, "$NewVersion`r`n", [System.Text.UTF8Encoding]::new($false))
+                    Get-ChildItem -LiteralPath $versionsRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                        if ($_.Name -ne $NewVersion) {
+                            try { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+                        }
+                    }
+                }
+            }
+
             $exePath = Join-Path $TargetDir $ExeName
             if (Test-Path -LiteralPath $exePath) {
                 Start-Process -FilePath $exePath -WorkingDirectory $TargetDir
@@ -434,7 +509,7 @@ public sealed partial class GitHubUpdateService : IDisposable
         var psi = new ProcessStartInfo
         {
             FileName = "powershell.exe",
-            Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\" -WaitPid {currentProcessId} -SourceDir \"{staged.PayloadDirectory}\" -TargetDir \"{targetAppDirectory}\" -ExeName \"{executableName}\" -StagingRoot \"{staged.StagingRootDirectory}\"",
+            Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\" -WaitPid {currentProcessId} -SourceDir \"{staged.PayloadDirectory}\" -TargetDir \"{effectiveTargetDir}\" -ExeName \"{effectiveExeName}\" -NewVersion \"{newVersion}\" -StagingRoot \"{staged.StagingRootDirectory}\"",
             UseShellExecute = false,
             CreateNoWindow = true,
             WindowStyle = ProcessWindowStyle.Hidden
