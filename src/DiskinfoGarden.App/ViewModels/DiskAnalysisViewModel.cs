@@ -160,6 +160,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
     private readonly IClipboardService _clipboardService;
     private readonly ILogger<DiskAnalysisViewModel> _logger;
     private readonly Func<AppSettings> _getSettings;
+    private readonly Action _onSaveSettings;
     private readonly Action<string> _onAddToDuplicateFinder;
     private readonly Action<ScanProgress, bool> _onStatusUpdated;
     private readonly Action<IReadOnlyList<ScanIssue>> _onIssuesUpdated;
@@ -170,6 +171,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
     private bool _suppressPathAutoRestore;
 
     public ObservableCollection<DriveItemViewModel> AvailableDrives { get; } = [];
+    public ObservableCollection<string> RecentPaths { get; } = [];
     public ObservableCollection<DirectoryTreeRowViewModel> TreeRows { get; } = [];
     public ObservableCollection<FolderDetailItemViewModel> DetailItems { get; } = [];
 
@@ -249,6 +251,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         IClipboardService clipboardService,
         ILogger<DiskAnalysisViewModel> logger,
         Func<AppSettings> getSettings,
+        Action onSaveSettings,
         Action<string> onAddToDuplicateFinder,
         Action<ScanProgress, bool> onStatusUpdated,
         Action<IReadOnlyList<ScanIssue>> onIssuesUpdated)
@@ -260,13 +263,94 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         _clipboardService = clipboardService;
         _logger = logger;
         _getSettings = getSettings;
+        _onSaveSettings = onSaveSettings;
         _onAddToDuplicateFinder = onAddToDuplicateFinder;
         _onStatusUpdated = onStatusUpdated;
         _onIssuesUpdated = onIssuesUpdated;
 
-        _splitDirectAndSubdirBar = getSettings().SplitTreeBarByDirectAndSubdir;
-        _scaleDetailBarByMaxItem = getSettings().ScaleDetailBarByMaxItem;
+        var settings = getSettings();
+        _splitDirectAndSubdirBar = settings.SplitTreeBarByDirectAndSubdir;
+        _scaleDetailBarByMaxItem = settings.ScaleDetailBarByMaxItem;
+        SyncRecentPathsFromSettings();
         RefreshDrives();
+    }
+
+    public void SyncRecentPathsFromSettings()
+    {
+        var currentText = TargetPath;
+        RecentPaths.Clear();
+        foreach (var path in _getSettings().RecentPaths)
+        {
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                RecentPaths.Add(path);
+            }
+        }
+
+        if (TargetPath != currentText)
+        {
+            _suppressPathAutoRestore = true;
+            try
+            {
+                TargetPath = currentText;
+            }
+            finally
+            {
+                _suppressPathAutoRestore = false;
+            }
+        }
+    }
+
+    public void RememberPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        var trimmed = path.Trim();
+        var settings = _getSettings();
+        settings.AddRecentPath(trimmed);
+        SyncRecentPathsFromSettings();
+        _onSaveSettings();
+    }
+
+    public void RemoveRecentPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        var currentText = TargetPath;
+        var settings = _getSettings();
+        if (!settings.RemoveRecentPath(path))
+        {
+            return;
+        }
+
+        for (int i = RecentPaths.Count - 1; i >= 0; i--)
+        {
+            if (string.Equals(RecentPaths[i], path, StringComparison.OrdinalIgnoreCase))
+            {
+                RecentPaths.RemoveAt(i);
+            }
+        }
+
+        if (TargetPath != currentText)
+        {
+            _suppressPathAutoRestore = true;
+            try
+            {
+                TargetPath = currentText;
+            }
+            finally
+            {
+                _suppressPathAutoRestore = false;
+            }
+        }
+
+        _onSaveSettings();
     }
 
     partial void OnSplitDirectAndSubdirBarChanged(bool value)
@@ -331,6 +415,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         var selected = _dialogService.BrowseFolder(TargetPath, "分析対象フォルダを選択");
         if (!string.IsNullOrWhiteSpace(selected))
         {
+            RememberPath(selected);
             TargetPath = selected;
         }
     }
@@ -381,7 +466,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         DetailItems.Clear();
 
         var settings = _getSettings();
-        settings.AddRecentPath(path);
+        RememberPath(path);
 
         _onStatusUpdated(new ScanProgress("ディスク分析中", 0, 0, 0, path, 0, TimeSpan.Zero), true);
         using var throttle = new ScanProgressThrottle(p => _onStatusUpdated(p, true), intervalMs: 150);

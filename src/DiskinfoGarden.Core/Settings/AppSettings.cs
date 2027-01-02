@@ -54,12 +54,23 @@ public sealed class AppSettings
             return;
         }
 
-        RecentPaths.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
-        RecentPaths.Insert(0, path);
-        if (RecentPaths.Count > 10)
+        var trimmed = path.Trim();
+        RecentPaths.RemoveAll(p => string.Equals(p, trimmed, StringComparison.OrdinalIgnoreCase));
+        RecentPaths.Insert(0, trimmed);
+        if (RecentPaths.Count > 20)
         {
-            RecentPaths.RemoveRange(10, RecentPaths.Count - 10);
+            RecentPaths.RemoveRange(20, RecentPaths.Count - 20);
         }
+    }
+
+    public bool RemoveRecentPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        return RecentPaths.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase)) > 0;
     }
 
     public AppSettings Clone()
@@ -195,9 +206,9 @@ public sealed class SettingsStore
         settings.DiskAnalysisCacheThresholdSeconds = Math.Clamp(settings.DiskAnalysisCacheThresholdSeconds, 0, 3600);
         settings.ExcludePatterns ??= [];
         settings.RecentPaths ??= [];
-        if (settings.RecentPaths.Count > 10)
+        if (settings.RecentPaths.Count > 20)
         {
-            settings.RecentPaths.RemoveRange(10, settings.RecentPaths.Count - 10);
+            settings.RecentPaths.RemoveRange(20, settings.RecentPaths.Count - 20);
         }
     }
 }

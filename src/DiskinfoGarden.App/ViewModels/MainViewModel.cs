@@ -106,6 +106,7 @@ public sealed partial class MainViewModel : ObservableObject
             clipboardService,
             loggerFactory.CreateLogger<DiskAnalysisViewModel>(),
             getSettings: () => Settings,
+            onSaveSettings: SaveSettings,
             onAddToDuplicateFinder: folder =>
             {
                 DuplicateFinder.AddTargetFolder(folder);
@@ -235,6 +236,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Settings = copy;
             SelectedThemeMode = copy.ThemeMode;
+            DiskAnalysis.SyncRecentPathsFromSettings();
             SaveSettings();
         }
     }

@@ -29,4 +29,26 @@ public partial class DiskAnalysisView : UserControl
             vm.DrillIntoDirectory(item);
         }
     }
+
+    private void OnDeleteRecentPathMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: string path } &&
+            DataContext is DiskAnalysisViewModel vm)
+        {
+            e.Handled = true;
+            vm.RemoveRecentPath(path);
+        }
+    }
+
+    private void OnTargetPathKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter &&
+            DataContext is DiskAnalysisViewModel vm &&
+            vm.StartAnalysisCommand.CanExecute(null))
+        {
+            TargetPathComboBox.IsDropDownOpen = false;
+            vm.StartAnalysisCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
 }

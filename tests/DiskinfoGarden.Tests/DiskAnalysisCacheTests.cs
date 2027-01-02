@@ -114,4 +114,39 @@ public sealed class DiskAnalysisCacheTests
             }
         }
     }
+
+    [Fact]
+    public void SettingsStore_PersistsAndRemovesRecentPathCandidates()
+    {
+        var tempDir = Path.Combine(AppContext.BaseDirectory, "_rtest_" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            var store = new SettingsStore(tempDir);
+            var settings = new AppSettings();
+            settings.AddRecentPath(@"\\sakura\D");
+            settings.AddRecentPath(@"D:\ComfyUI");
+            settings.AddRecentPath(@"\\SAKURA\d"); // case-insensitive dedup moves to top
+            store.Save(settings);
+
+            var loaded = store.Load(out bool recovered);
+            Assert.False(recovered);
+            Assert.Equal(2, loaded.RecentPaths.Count);
+            Assert.Equal(@"\\SAKURA\d", loaded.RecentPaths[0]);
+            Assert.Equal(@"D:\ComfyUI", loaded.RecentPaths[1]);
+
+            Assert.True(loaded.RemoveRecentPath(@"\\sakura\D"));
+            store.Save(loaded);
+
+            var reloaded = store.Load(out _);
+            var remaining = Assert.Single(reloaded.RecentPaths);
+            Assert.Equal(@"D:\ComfyUI", remaining);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }
