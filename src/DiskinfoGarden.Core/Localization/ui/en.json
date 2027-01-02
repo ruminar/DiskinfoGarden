@@ -273,7 +273,7 @@
   "Settings.QuickCheckSampleSizeLabel": "Quick sample size:",
   "Settings.QuickCheckSegmentSizeLabel": "Segment size:",
   "Settings.QuickCheckSegmentCountLabel": "Segment count:",
-  "Settings.QuickCheckTotalReadFormat": "segments (Total: {0} MiB / file)",
+  "Settings.QuickCheckTotalReadFormat": "segments (Total: {0} / file)",
   "Settings.MiBUnit": "MiB",
   "Settings.KiBUnit": "KiB",
   "Settings.DetectSuspectedCorruption": "Detect all-zero segments as Suspected Corrupt during Quick Check",

@@ -273,7 +273,7 @@
   "Settings.QuickCheckSampleSizeLabel": "簡易取樣大小:",
   "Settings.QuickCheckSegmentSizeLabel": "每區間取樣大小:",
   "Settings.QuickCheckSegmentCountLabel": "取樣區間數:",
-  "Settings.QuickCheckTotalReadFormat": "區間（共 {0} MiB / 檔案）",
+  "Settings.QuickCheckTotalReadFormat": "區間（共 {0} / 檔案）",
   "Settings.MiBUnit": "MiB",
   "Settings.KiBUnit": "KiB",
   "Settings.DetectSuspectedCorruption": "簡易檢查時將全零位元組區間偵測為「疑似損毀」",

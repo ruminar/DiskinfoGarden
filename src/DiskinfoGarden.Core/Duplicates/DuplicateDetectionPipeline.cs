@@ -15,8 +15,8 @@ public sealed class DuplicateDetectionOptions
     public bool ExcludeHiddenAndSystem { get; init; } = true;
     public bool ExcludeCloudPlaceholders { get; init; } = true;
     public bool FullCheckUnlimited { get; init; } = false;
-    public long FullCheckThresholdBytes { get; init; } = 100L * BytesPerMiB;
-    public long QuickCheckSegmentSizeBytes { get; init; } = 512L * 1024L;
+    public long FullCheckThresholdBytes { get; init; } = 20L * BytesPerMiB;
+    public long QuickCheckSegmentSizeBytes { get; init; } = 64L * 1024L;
     public int QuickCheckSegmentCount { get; init; } = 10;
     public bool DetectSuspectedCorruption { get; init; } = true;
     public IReadOnlyList<string> ExcludePatterns { get; init; } = [];

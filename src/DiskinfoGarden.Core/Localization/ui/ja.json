@@ -273,7 +273,7 @@
   "Settings.QuickCheckSampleSizeLabel": "簡易チェック読込サイズ:",
   "Settings.QuickCheckSegmentSizeLabel": "1区間あたりのチェックサイズ:",
   "Settings.QuickCheckSegmentCountLabel": "チェック区間数:",
-  "Settings.QuickCheckTotalReadFormat": "区間（合計 {0} MiB / ファイル）",
+  "Settings.QuickCheckTotalReadFormat": "区間（合計 {0} / ファイル）",
   "Settings.MiBUnit": "MiB",
   "Settings.KiBUnit": "KiB",
   "Settings.DetectSuspectedCorruption": "簡易チェック時に全バイトゼロ区間を「破損疑い」として検出する",

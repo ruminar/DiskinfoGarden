@@ -273,7 +273,7 @@
   "Settings.QuickCheckSampleSizeLabel": "Amostra rápida:",
   "Settings.QuickCheckSegmentSizeLabel": "Tamanho por segmento:",
   "Settings.QuickCheckSegmentCountLabel": "Número de segmentos:",
-  "Settings.QuickCheckTotalReadFormat": "segmentos (Total: {0} MiB / arquivo)",
+  "Settings.QuickCheckTotalReadFormat": "segmentos (Total: {0} / arquivo)",
   "Settings.MiBUnit": "MiB",
   "Settings.KiBUnit": "KiB",
   "Settings.DetectSuspectedCorruption": "Detectar segmentos totalmente zerados como suspeita de corrupção no modo rápido",

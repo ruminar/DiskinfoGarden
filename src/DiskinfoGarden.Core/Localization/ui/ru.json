@@ -273,7 +273,7 @@
   "Settings.QuickCheckSampleSizeLabel": "Размер выборки:",
   "Settings.QuickCheckSegmentSizeLabel": "Размер сегмента:",
   "Settings.QuickCheckSegmentCountLabel": "Число сегментов:",
-  "Settings.QuickCheckTotalReadFormat": "сегм. (Всего: {0} MiB / файл)",
+  "Settings.QuickCheckTotalReadFormat": "сегм. (Всего: {0} / файл)",
   "Settings.MiBUnit": "MiB",
   "Settings.KiBUnit": "KiB",
   "Settings.DetectSuspectedCorruption": "Помечать нулевые сегменты как «Подозр. на поврежд.» в быстром режиме",

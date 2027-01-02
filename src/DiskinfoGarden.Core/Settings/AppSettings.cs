@@ -36,8 +36,8 @@ public sealed class AppSettings
     public bool ExcludeHiddenAndSystem { get; set; } = true;
     public bool ExcludeCloudPlaceholders { get; set; } = true;
     public bool FullCheckUnlimited { get; set; } = false;
-    public int FullCheckThresholdMiB { get; set; } = 100;
-    public int QuickCheckSegmentSizeKiB { get; set; } = 512;
+    public int FullCheckThresholdMiB { get; set; } = 20;
+    public int QuickCheckSegmentSizeKiB { get; set; } = 64;
     public int QuickCheckSegmentCount { get; set; } = 10;
     public bool DetectSuspectedCorruption { get; set; } = true;
     public List<string> ExcludePatterns { get; set; } =

@@ -273,7 +273,7 @@
   "Settings.QuickCheckSampleSizeLabel": "간이 샘플 크기:",
   "Settings.QuickCheckSegmentSizeLabel": "구간당 검사 크기:",
   "Settings.QuickCheckSegmentCountLabel": "검사 구간 수:",
-  "Settings.QuickCheckTotalReadFormat": "구간 (합계 {0} MiB / 파일)",
+  "Settings.QuickCheckTotalReadFormat": "구간 (합계 {0} / 파일)",
   "Settings.MiBUnit": "MiB",
   "Settings.KiBUnit": "KiB",
   "Settings.DetectSuspectedCorruption": "간이 검사 시 전체 0바이트 구간을 '손상 의심'으로 감지",

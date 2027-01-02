@@ -314,8 +314,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             int segKiB = Math.Clamp(QuickCheckSegmentSizeKiB, AppSettings.MinQuickCheckSegmentSizeKiB, AppSettings.MaxQuickCheckSegmentSizeKiB);
             int segCount = Math.Clamp(QuickCheckSegmentCount, AppSettings.MinQuickCheckSegmentCount, AppSettings.MaxQuickCheckSegmentCount);
-            double totalMiB = (segKiB * (double)segCount) / 1024.0;
-            return LocalizationService.Instance.Format("Settings.QuickCheckTotalReadFormat", totalMiB.ToString("0.##"));
+            long totalKiB = (long)segKiB * segCount;
+            string formatted = totalKiB < 1024
+                ? $"{totalKiB:N0} KiB"
+                : $"{totalKiB / 1024.0:0.##} MiB";
+            return LocalizationService.Instance.Format("Settings.QuickCheckTotalReadFormat", formatted);
         }
     }
 

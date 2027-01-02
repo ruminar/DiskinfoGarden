@@ -273,7 +273,7 @@
   "Settings.QuickCheckSampleSizeLabel": "Stichprobengröße:",
   "Settings.QuickCheckSegmentSizeLabel": "Größe pro Abschnitt:",
   "Settings.QuickCheckSegmentCountLabel": "Anzahl Abschnitte:",
-  "Settings.QuickCheckTotalReadFormat": "Abschnitte (Gesamt: {0} MiB / Datei)",
+  "Settings.QuickCheckTotalReadFormat": "Abschnitte (Gesamt: {0} / Datei)",
   "Settings.MiBUnit": "MiB",
   "Settings.KiBUnit": "KiB",
   "Settings.DetectSuspectedCorruption": "Bei Schnellprüfung reine Null-Abschnitte als „Defektverdacht“ erkennen",

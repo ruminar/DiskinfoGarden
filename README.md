@@ -26,7 +26,7 @@
      - 右ペインの詳細一覧（数値・日時ソート対応、**フォルダ内最大項目＝100% 基準バー切替**）。
    - **所要時間ベースのスキャンキャッシュ**：スキャン所要時間が設定しきい値（既定 20 秒）を超えた結果のみメモリに保持し、ドライブ切替時に即座に復元します（アプリ終了時に破棄・一括解放可能・キャンセル結果は非キャッシュ）。
 2. **多段階フィルタリング＆大容量高速比較による重複ファイル検出**
-   - **完全チェック／簡易チェック自動分岐**：ファイルサイズ上限（既定 `100 MiB`、無制限指定も可）以下のファイルは 4KB 部分ハッシュ（`XxHash128`）→ フル `SHA-256` で完全一致を確定。上限超の大容量ファイルは先頭・末尾 `N MiB`（既定 `5 MiB`）の高速簡易チェックにより、「推定一致」「一致候補あり」および末尾ゼロ埋めによる **「破損疑い」** を分類します。
+   - **完全チェック／簡易チェック自動分岐**：ファイルサイズ上限（既定 `20 MiB`、無制限指定も可）以下のファイルは 4KB 部分ハッシュ（`XxHash128`）→ フル `SHA-256` で完全一致を確定。上限超の大容量ファイルは先頭・末尾を含む等間隔 10 区間（既定 `64 KiB × 10 区間 ＝ 最大 640 KiB`）の多点分散サンプリング比較により、非ゼロ不一致を即時打ち切りしつつ「推定一致」と全バイトゼロ区間による **「破損疑い」** を分類します。
    - **選択グループ完全チェック＆ZIP整合性検査**：簡易チェックの候補グループだけを対象にオンデマンドでフル `SHA-256` 検証を実行可能。また、**.NET 11 標準 `ZipArchive` の CRC-32 自動検証**により、ZIP ファイルの破損有無をディスク展開なしで安全に検査できます（暗号化・未対応圧縮・分割 ZIP は `検査不可` として破損誤検知を防止）。
    - **ハードリンク＆クラウド未実体ファイル保護**：NTFS ハードリンク同一実体照合（`GetFileInformationByHandle`）により容量の二重計上を防止。OneDrive 等のオンデマンドファイルは既定で除外します。
    - **便利な整理操作**：ダブルクリックによる関連付けアプリ起動（実行ファイル／スクリプトは確認ダイアログ付き）、完全一致グループ限定の一括選択補助、上下／左右分割切替、BOM 付き UTF-8 CSV 出力に対応します。
@@ -110,7 +110,7 @@ dotnet run -c Release --project benchmarks/DiskinfoGarden.Benchmarks/DiskinfoGar
   - Unified editable target dropdown combining auto-detected drives (with free-space bars) and persistent saved paths (UNC shares & folders with inline `×` removal).
   - Virtualized folder tree with **Direct vs. Subdirectory two-tone share bar toggle**, right-pane detail view with **Scale-to-Max bar toggle**, numeric sorting, and **duration-based in-memory scan caching** (default > 20s, cleared on exit).
 - **Multi-Stage & Large-File Duplicate Finder**
-  - Automatic **Full Check / Quick Check** branching by configurable file-size threshold (default `100 MiB`, or Unlimited): full `SHA-256` verification for smaller files, and fast head+tail (`5 MiB` default) hashing with **Probable Match / Candidate Only / Suspected Corrupt (all-zero tail)** detection for huge files.
+  - Automatic **Full Check / Quick Check** branching by configurable file-size threshold (default `20 MiB`, or Unlimited): full `SHA-256` verification for smaller files, and fast 10-point distributed sampling (default `64 KiB × 10 = 640 KiB`, always including head & tail) with immediate pruning on non-zero mismatch and **Probable Match / Suspected Corrupt (all-zero segment)** classification for larger files.
   - On-demand **Full Check** for any selected Quick Check group and stream-based **ZIP integrity verification** powered by **.NET 11 automatic CRC-32 verification** (accurately distinguishing encrypted/unsupported/split ZIPs as `Cannot Inspect`).
   - NTFS hard-link physical identity check (`GetFileInformationByHandle`), cloud-placeholder exclusion (e.g., OneDrive Files On-Demand), double-click to open (with executable confirmation), switchable split layout, and UTF-8 with BOM CSV export.
 - **Safety-First by Design**
