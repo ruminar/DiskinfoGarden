@@ -94,13 +94,22 @@ public sealed partial class DuplicateFileRowViewModel : ObservableObject
                 return loc.Get("Dup.Match.Stale");
             }
 
+            string segSuffix = Item.TotalSegmentCount > 0
+                ? $" ({Item.MatchedSegmentCount}/{Item.TotalSegmentCount})"
+                : string.Empty;
+
+            if (Item.IsSuspectedCorrupt)
+            {
+                return loc.Get("Dup.GroupStatus.Corrupt") + segSuffix;
+            }
+
             return Item.MatchKind switch
             {
                 DuplicateMatchKind.ExactMatch => loc.Get("Dup.Match.Exact"),
-                DuplicateMatchKind.ProbableMatch => string.IsNullOrEmpty(Item.SubGroupLabel)
+                DuplicateMatchKind.ProbableMatch => (string.IsNullOrEmpty(Item.SubGroupLabel)
                     ? loc.Get("Dup.Match.Probable")
-                    : loc.Format("Dup.Match.ProbableWithSubFormat", Item.SubGroupLabel),
-                _ => loc.Get("Dup.Match.Candidate")
+                    : loc.Format("Dup.Match.ProbableWithSubFormat", Item.SubGroupLabel)) + segSuffix,
+                _ => loc.Get("Dup.Match.Candidate") + segSuffix
             };
         }
     }
@@ -187,6 +196,7 @@ public sealed partial class DuplicateGroupRowViewModel : ObservableObject
     public string FormattedReclaimable => ByteSizeFormatter.Format(Group.ReclaimableBytes);
     public string ShortSha256 => Group.ShortSha256;
     public bool HasHardLinks => Group.HasHardLinks;
+    public bool HasProbableMatches => Group.HasProbableMatches;
     public bool HasSuspectedCorruption => Group.HasSuspectedCorruption;
     public bool IsQuickCheck => Group.IsQuickCheck;
 
@@ -199,9 +209,22 @@ public sealed partial class DuplicateGroupRowViewModel : ObservableObject
             {
                 return loc.Get("Dup.GroupStatus.Exact");
             }
-            return Group.HasProbableMatches
-                ? loc.Get("Dup.GroupStatus.Probable")
-                : loc.Get("Dup.GroupStatus.Candidate");
+
+            string segSuffix = Group.TotalSegmentCount > 0
+                ? Group.MinMatchedSegmentCount == Group.MaxMatchedSegmentCount
+                    ? $" ({Group.MaxMatchedSegmentCount}/{Group.TotalSegmentCount})"
+                    : $" ({Group.MinMatchedSegmentCount}-{Group.MaxMatchedSegmentCount}/{Group.TotalSegmentCount})"
+                : string.Empty;
+
+            if (Group.HasProbableMatches && Group.HasSuspectedCorruption)
+            {
+                return $"{loc.Get("Dup.GroupStatus.Probable")} / {loc.Get("Dup.GroupStatus.Corrupt")}{segSuffix}";
+            }
+            if (Group.HasProbableMatches)
+            {
+                return loc.Get("Dup.GroupStatus.Probable") + segSuffix;
+            }
+            return loc.Get("Dup.GroupStatus.Corrupt") + segSuffix;
         }
     }
 
@@ -300,7 +323,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
                 return;
             }
 
-            if (!value && !_filterShowProbableMatch && !_filterShowCandidateOnly)
+            if (!value && !_filterShowProbableMatch && !_filterShowSuspectedCorrupt)
             {
                 ReassertToggleProperty(nameof(FilterShowExactMatch));
                 return;
@@ -323,7 +346,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
                 return;
             }
 
-            if (!value && !_filterShowExactMatch && !_filterShowCandidateOnly)
+            if (!value && !_filterShowExactMatch && !_filterShowSuspectedCorrupt)
             {
                 ReassertToggleProperty(nameof(FilterShowProbableMatch));
                 return;
@@ -335,25 +358,25 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         }
     }
 
-    private bool _filterShowCandidateOnly = true;
-    public bool FilterShowCandidateOnly
+    private bool _filterShowSuspectedCorrupt = true;
+    public bool FilterShowSuspectedCorrupt
     {
-        get => _filterShowCandidateOnly;
+        get => _filterShowSuspectedCorrupt;
         set
         {
-            if (_filterShowCandidateOnly == value)
+            if (_filterShowSuspectedCorrupt == value)
             {
                 return;
             }
 
             if (!value && !_filterShowExactMatch && !_filterShowProbableMatch)
             {
-                ReassertToggleProperty(nameof(FilterShowCandidateOnly));
+                ReassertToggleProperty(nameof(FilterShowSuspectedCorrupt));
                 return;
             }
 
-            _filterShowCandidateOnly = value;
-            OnPropertyChanged(nameof(FilterShowCandidateOnly));
+            _filterShowSuspectedCorrupt = value;
+            OnPropertyChanged(nameof(FilterShowSuspectedCorrupt));
             ApplyGroupFilter();
         }
     }
@@ -490,7 +513,11 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         var loc = LocalizationService.Instance;
         UnDupSettingsSummaryText = s.FullCheckUnlimited
             ? loc.Get("Dup.UnDupSummary.Unlimited")
-            : loc.Format("Dup.UnDupSummary.ThresholdFormat", s.FullCheckThresholdMiB.ToString("N0"), s.QuickCheckSampleSizeMiB.ToString("N0"));
+            : loc.Format(
+                "Dup.UnDupSummary.ThresholdFormat",
+                s.FullCheckThresholdMiB.ToString("N0"),
+                s.QuickCheckSegmentSizeMiB.ToString("0.##"),
+                s.QuickCheckSegmentCount.ToString("N0"));
     }
 
     private void UpdateSummaryReclaimableLabel()
@@ -675,6 +702,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
 
         // Snapshot UnDup settings at scan start
         _lastDetectSuspectedCorruption = settings.DetectSuspectedCorruption;
+        long segmentBytes = Math.Max(4096L, (long)Math.Round(settings.QuickCheckSegmentSizeMiB * DuplicateDetectionOptions.BytesPerMiB));
         var options = new DuplicateDetectionOptions
         {
             MinFileSizeBytes = minBytes,
@@ -683,8 +711,9 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
             ExcludePatterns = settings.ExcludePatterns.ToList(),
             AppSettings = settings.Clone(),
             FullCheckUnlimited = settings.FullCheckUnlimited,
-            FullCheckThresholdBytes = settings.FullCheckThresholdMiB * 1024L * 1024L,
-            QuickCheckSampleSizeBytes = settings.QuickCheckSampleSizeMiB * 1024L * 1024L,
+            FullCheckThresholdBytes = settings.FullCheckThresholdMiB * DuplicateDetectionOptions.BytesPerMiB,
+            QuickCheckSegmentSizeBytes = segmentBytes,
+            QuickCheckSegmentCount = settings.QuickCheckSegmentCount,
             DetectSuspectedCorruption = settings.DetectSuspectedCorruption
         };
 
@@ -1259,6 +1288,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         if (deletedPaths.Count > 0)
         {
             int? previousSelectedGroupId = SelectedGroup?.GroupId;
+            int nextGroupId = Groups.Count > 0 ? Groups.Max(static g => g.GroupId) + 1 : 1;
             var preservedSelections = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             var updatedModels = new List<DuplicateGroup>(Groups.Count);
 
@@ -1279,14 +1309,15 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
                     continue;
                 }
 
-                var reevaluated = DuplicateGroup.ReevaluateAfterRemoval(
+                var reevaluatedGroups = DuplicateGroup.ReevaluateAfterRemoval(
                     groupVm.Group,
                     deletedPaths,
-                    _lastDetectSuspectedCorruption);
+                    _lastDetectSuspectedCorruption,
+                    ref nextGroupId);
 
-                if (reevaluated is not null)
+                foreach (var rg in reevaluatedGroups)
                 {
-                    updatedModels.Add(reevaluated);
+                    updatedModels.Add(rg);
                 }
             }
 
@@ -1449,14 +1480,14 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
             return _filterShowExactMatch;
         }
 
-        return groupVm.Group.HasProbableMatches
-            ? _filterShowProbableMatch
-            : _filterShowCandidateOnly;
+        // Mixed groups (both ProbableMatch and SuspectedCorruption) match EITHER filter!
+        return (_filterShowProbableMatch && groupVm.HasProbableMatches) ||
+               (_filterShowSuspectedCorrupt && groupVm.HasSuspectedCorruption);
     }
 
     private void ApplyGroupFilter()
     {
-        if (_filterShowExactMatch && _filterShowProbableMatch && _filterShowCandidateOnly)
+        if (_filterShowExactMatch && _filterShowProbableMatch && _filterShowSuspectedCorrupt)
         {
             FilteredGroups = Groups.ToList();
         }

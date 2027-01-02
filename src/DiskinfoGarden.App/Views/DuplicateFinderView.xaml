@@ -191,10 +191,10 @@
                               Style="{StaticResource TogglePillButtonStyle}"
                               ToolTip="{loc:Loc Dup.Filter.ProbableTooltip}"
                               Margin="0,0,4,0" />
-                <ToggleButton Content="{loc:Loc Dup.GroupStatus.Candidate}"
-                              IsChecked="{Binding FilterShowCandidateOnly, Mode=TwoWay}"
+                <ToggleButton Content="{loc:Loc Dup.GroupStatus.Corrupt}"
+                              IsChecked="{Binding FilterShowSuspectedCorrupt, Mode=TwoWay}"
                               Style="{StaticResource TogglePillButtonStyle}"
-                              ToolTip="{loc:Loc Dup.Filter.CandidateTooltip}" />
+                              ToolTip="{loc:Loc Dup.Filter.CorruptTooltip}" />
               </StackPanel>
               <TextBlock Text="{Binding GroupsHeaderText}"
                          FontWeight="SemiBold"
@@ -209,7 +209,7 @@
                     BorderThickness="0">
             <DataGrid.Columns>
               <DataGridTextColumn Header="{loc:Loc Dup.Col.RepFileName}" Binding="{Binding RepresentativeFileName}" Width="2*" />
-              <DataGridTextColumn Header="{loc:Loc Dup.Col.ComparisonStatus}" Binding="{Binding ComparisonStatusText}" Width="100" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.ComparisonStatus}" Binding="{Binding ComparisonStatusText}" Width="148" />
               <DataGridTextColumn Header="{loc:Loc Dup.Col.UnitSize}" Binding="{Binding FormattedUnitSize}" SortMemberPath="FileSize" Width="92" />
               <DataGridTextColumn Header="{loc:Loc Dup.Col.DupCount}" Binding="{Binding DuplicateCount}" Width="60" />
               <DataGridTextColumn Header="{loc:Loc Dup.Col.PhysicalCount}" Binding="{Binding DistinctPhysicalCount}" Width="60" />
@@ -307,7 +307,7 @@
                   </DataTemplate>
                 </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTextColumn Header="{loc:Loc Dup.Col.MatchKind}" Binding="{Binding MatchStatusText}" IsReadOnly="True" Width="112" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.MatchKind}" Binding="{Binding MatchStatusText}" IsReadOnly="True" Width="138" />
               <DataGridTextColumn Header="{loc:Loc Dup.Col.FileName}" Binding="{Binding FileName}" IsReadOnly="True" Width="170" />
               <DataGridTextColumn Header="{loc:Loc Dup.Col.FullPath}" Binding="{Binding FullPath}" IsReadOnly="True" Width="2.2*" />
               <DataGridTextColumn Header="{loc:Loc Dup.Col.LastModified}" Binding="{Binding LastWriteText}" SortMemberPath="Item.LastWriteTimeUtc" IsReadOnly="True" Width="136" />

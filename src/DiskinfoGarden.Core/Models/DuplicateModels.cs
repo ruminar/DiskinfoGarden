@@ -2,6 +2,8 @@ namespace DiskinfoGarden.Core.Models;
 
 public readonly record struct FilePhysicalId(uint VolumeSerialNumber, ulong FileIndex);
 
+public readonly record struct SegmentFingerprint(string HashHex, bool IsAllZero);
+
 public enum DuplicateComparisonMode
 {
     FullCheck = 0,
@@ -43,6 +45,9 @@ public sealed class DuplicateFileItem
     public bool IsTailAllZero { get; set; }
     public bool IsSuspectedCorrupt { get; set; }
     public bool IsStale { get; set; }
+    public IReadOnlyList<SegmentFingerprint>? SegmentFingerprints { get; set; }
+    public int MatchedSegmentCount { get; set; }
+    public int TotalSegmentCount { get; set; }
     public ZipIntegrityStatus ZipIntegrityStatus { get; set; } = ZipIntegrityStatus.NotChecked;
     public string? ZipIntegrityDetail { get; set; }
 
@@ -86,22 +91,23 @@ public sealed class DuplicateGroup
     public bool HasSuspectedCorruption { get; }
     public bool HasProbableMatches { get; }
     public DuplicateMatchKind PrimaryMatchKind { get; }
+    public int TotalSegmentCount { get; }
+    public int MinMatchedSegmentCount { get; }
+    public int MaxMatchedSegmentCount { get; }
 
     public string ShortSha256 => Sha256Hex.Length > 12 ? Sha256Hex[..12] : Sha256Hex;
     public string RepresentativeFileName => Files.Count > 0 ? Files[0].FileName : string.Empty;
     public bool IsQuickCheck => ComparisonMode == DuplicateComparisonMode.QuickCheck;
 
     /// <summary>
-    /// Secondary sort priority: 0 = ExactMatch, 1 = ProbableMatch, 2 = CandidateOnly (no corrupt), 3 = CandidateOnly with suspected corruption.
+    /// Secondary sort priority: 0 = ExactMatch, 1 = ProbableMatch (with or without corrupt), 2 = SuspectedCorrupt only.
     /// </summary>
     public int SortCategoryRank =>
         ComparisonMode == DuplicateComparisonMode.FullCheck
             ? 0
             : HasProbableMatches
                 ? 1
-                : HasSuspectedCorruption
-                    ? 3
-                    : 2;
+                : 2;
 
     public DuplicateGroup(
         int groupId,
@@ -121,22 +127,114 @@ public sealed class DuplicateGroup
         HasHardLinks = hasHardLinks;
         ComparisonMode = comparisonMode;
         HasSuspectedCorruption = files.Any(static f => f.IsSuspectedCorrupt);
-        HasProbableMatches = files.Any(static f => f.MatchKind == DuplicateMatchKind.ProbableMatch);
+        HasProbableMatches = files.Any(static f => f.MatchKind == DuplicateMatchKind.ProbableMatch && !f.IsSuspectedCorrupt);
         PrimaryMatchKind = comparisonMode == DuplicateComparisonMode.FullCheck
             ? DuplicateMatchKind.ExactMatch
             : HasProbableMatches
                 ? DuplicateMatchKind.ProbableMatch
                 : DuplicateMatchKind.CandidateOnly;
+
+        if (comparisonMode == DuplicateComparisonMode.QuickCheck && files.Count > 0)
+        {
+            TotalSegmentCount = files.Max(static f => f.TotalSegmentCount);
+            if (TotalSegmentCount > 0)
+            {
+                MinMatchedSegmentCount = files.Min(static f => f.MatchedSegmentCount);
+                MaxMatchedSegmentCount = files.Max(static f => f.MatchedSegmentCount);
+            }
+        }
+
         ReclaimableBytes = reclaimableBytesOverride ?? ComputeReclaimableBytes(fileSize, files, distinctPhysicalCount, comparisonMode);
+    }
+
+    /// <summary>
+    /// Checks whether two QuickCheck items are compatible across all sampled segments:
+    /// - Segment 0 (head) must match exactly.
+    /// - Segments 1..N-1 must match exactly, OR (when allowZeroTolerance is true) at least one side must be all-zero.
+    /// </summary>
+    public static bool AreQuickCheckCompatible(
+        DuplicateFileItem a,
+        DuplicateFileItem b,
+        bool allowZeroTolerance = true)
+    {
+        var sigA = a.SegmentFingerprints;
+        var sigB = b.SegmentFingerprints;
+        if (sigA is not null && sigB is not null)
+        {
+            return AreSignaturesCompatible(sigA, sigB, allowZeroTolerance);
+        }
+
+        // Legacy fallback when SegmentFingerprints are not populated
+        if (!string.Equals(a.HeadHashHex, b.HeadHashHex, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        if (string.Equals(a.TailHashHex, b.TailHashHex, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        return allowZeroTolerance && (a.IsTailAllZero || b.IsTailAllZero);
+    }
+
+    public static bool AreSignaturesCompatible(
+        IReadOnlyList<SegmentFingerprint> sigA,
+        IReadOnlyList<SegmentFingerprint> sigB,
+        bool allowZeroTolerance = true)
+    {
+        if (sigA.Count == 0 || sigA.Count != sigB.Count)
+        {
+            return false;
+        }
+
+        // Segment 0 (head) must always match exactly (no cross-head bridging).
+        if (!string.Equals(sigA[0].HashHex, sigB[0].HashHex, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        for (int i = 1; i < sigA.Count; i++)
+        {
+            if (string.Equals(sigA[i].HashHex, sigB[i].HashHex, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (allowZeroTolerance && (sigA[i].IsAllZero || sigB[i].IsAllZero))
+            {
+                continue;
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    public static int CountMatchingSegments(
+        IReadOnlyList<SegmentFingerprint> sigA,
+        IReadOnlyList<SegmentFingerprint> sigB)
+    {
+        int n = Math.Min(sigA.Count, sigB.Count);
+        int matched = 0;
+        for (int i = 0; i < n; i++)
+        {
+            if (string.Equals(sigA[i].HashHex, sigB[i].HashHex, StringComparison.OrdinalIgnoreCase))
+            {
+                matched++;
+            }
+        }
+        return matched;
     }
 
     /// <summary>
     /// Calculates reclaimable bytes:
     /// - FullCheck: FileSize * max(0, DistinctPhysicalCount - 1)
     /// - QuickCheck (reference value):
-    ///   * Every distinct physical entity marked IsSuspectedCorrupt counts as reclaimable.
-    ///   * For each non-corrupt ProbableMatch subgroup, keep 1 physical entity and count (distinct - 1) as reclaimable.
-    ///   * Non-corrupt CandidateOnly items are kept (0 reclaimable).
+    ///   * For each healthy ProbableMatch subgroup, keep 1 distinct physical entity and count (distinct - 1).
+    ///   * For each suspected-corrupt item, count its physical entity ONLY IF at least one healthy
+    ///     (!IsSuspectedCorrupt), QuickCheck-compatible, physically distinct retention candidate exists in the group.
+    ///   * Never double-count the same physical entity (hard-link safe).
+    ///   * If both sides are suspected corrupt with no healthy keeper, reclaimable is 0 B.
     /// </summary>
     public static long ComputeReclaimableBytes(
         long fileSize,
@@ -154,22 +252,10 @@ public sealed class DuplicateGroup
             return fileSize * Math.Max(0, distinctPhysicalCount - 1);
         }
 
-        long reclaimableCopies = 0;
+        var reclaimablePhysicalKeys = new HashSet<string>(StringComparer.Ordinal);
 
-        // 1. Suspected-corrupt files: count every distinct physical entity as reclaimable
-        var corruptPhysicalKeys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var item in files)
-        {
-            if (!item.IsSuspectedCorrupt)
-            {
-                continue;
-            }
-            corruptPhysicalKeys.Add(GetPhysicalIdentityKey(item));
-        }
-        reclaimableCopies += corruptPhysicalKeys.Count;
-
-        // 2. Non-corrupt ProbableMatch subgroups: keep 1 physical entity per subgroup
-        var subgroupPhysicalSets = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        // 1. Healthy ProbableMatch subgroups: keep 1 physical entity per exact subgroup
+        var subgroupPhysicalKeys = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var item in files)
         {
             if (item.IsSuspectedCorrupt || item.MatchKind != DuplicateMatchKind.ProbableMatch)
@@ -177,24 +263,67 @@ public sealed class DuplicateGroup
                 continue;
             }
 
-            string subKey = item.TailHashHex ?? item.SubGroupLabel ?? string.Empty;
-            if (!subgroupPhysicalSets.TryGetValue(subKey, out var physSet))
+            string subKey = !string.IsNullOrEmpty(item.SubGroupLabel)
+                ? $"sub:{item.SubGroupLabel}"
+                : BuildSignatureKey(item);
+            if (!subgroupPhysicalKeys.TryGetValue(subKey, out var list))
             {
-                physSet = new HashSet<string>(StringComparer.Ordinal);
-                subgroupPhysicalSets[subKey] = physSet;
+                list = [];
+                subgroupPhysicalKeys[subKey] = list;
             }
-            physSet.Add(GetPhysicalIdentityKey(item));
+
+            string physKey = GetPhysicalIdentityKey(item);
+            if (!list.Contains(physKey, StringComparer.Ordinal))
+            {
+                list.Add(physKey);
+            }
         }
 
-        foreach (var physSet in subgroupPhysicalSets.Values)
+        foreach (var physList in subgroupPhysicalKeys.Values)
         {
-            if (physSet.Count > 1)
+            // Preserve physList[0], mark physList[1..] as reclaimable
+            for (int i = 1; i < physList.Count; i++)
             {
-                reclaimableCopies += physSet.Count - 1;
+                reclaimablePhysicalKeys.Add(physList[i]);
             }
         }
 
-        return fileSize * reclaimableCopies;
+        // 2. Suspected-corrupt files: count ONLY when a healthy, compatible, physically distinct keeper exists
+        var healthyFiles = files.Where(static f => !f.IsSuspectedCorrupt).ToList();
+        if (healthyFiles.Count > 0)
+        {
+            foreach (var corrupt in files)
+            {
+                if (!corrupt.IsSuspectedCorrupt)
+                {
+                    continue;
+                }
+
+                string corruptPhys = GetPhysicalIdentityKey(corrupt);
+                bool hasHealthyCompatibleKeeper = false;
+                for (int i = 0; i < healthyFiles.Count; i++)
+                {
+                    var keeper = healthyFiles[i];
+                    if (string.Equals(GetPhysicalIdentityKey(keeper), corruptPhys, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (AreQuickCheckCompatible(corrupt, keeper, allowZeroTolerance: true))
+                    {
+                        hasHealthyCompatibleKeeper = true;
+                        break;
+                    }
+                }
+
+                if (hasHealthyCompatibleKeeper)
+                {
+                    reclaimablePhysicalKeys.Add(corruptPhys);
+                }
+            }
+        }
+
+        return fileSize * reclaimablePhysicalKeys.Count;
     }
 
     private static string GetPhysicalIdentityKey(DuplicateFileItem item) =>
@@ -202,36 +331,225 @@ public sealed class DuplicateGroup
             ? $"phys:{item.PhysicalId.Value.VolumeSerialNumber}:{item.PhysicalId.Value.FileIndex}"
             : $"path:{item.GetFullPath().ToUpperInvariant()}";
 
-    /// <summary>
-    /// Evaluates QuickCheck subgroups, MatchKind, and IsSuspectedCorrupt flags in-place for a list of same-size, same-head files.
-    /// Zero I/O: uses already-computed TailHashHex and IsTailAllZero on each item.
-    /// </summary>
-    public static void EvaluateQuickCheckItems(List<DuplicateFileItem> items, bool detectSuspectedCorruption)
+    private static string BuildSignatureKey(DuplicateFileItem item)
     {
-        bool hasAnyNonZeroTail = items.Any(static f => !f.IsTailAllZero);
-        var tailGroups = items
-            .GroupBy(static f => f.TailHashHex ?? string.Empty, StringComparer.OrdinalIgnoreCase)
-            .OrderByDescending(static g => g.Count())
-            .ThenBy(static g => g.Any(static f => f.IsTailAllZero) ? 1 : 0)
-            .ThenBy(static g => g.Key, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        int subGroupIndex = 0;
-        foreach (var tg in tailGroups)
+        if (item.SegmentFingerprints is { Count: > 0 } segs)
         {
-            bool isProbable = tg.Count() >= 2;
-            string? label = isProbable ? FormatSubGroupLabel(subGroupIndex++) : null;
+            return string.Join('|', segs.Select(static s => s.IsAllZero ? $"0:{s.HashHex}" : $"1:{s.HashHex}"));
+        }
+        return $"{item.HeadHashHex ?? string.Empty}|{item.TailHashHex ?? string.Empty}|{(item.IsTailAllZero ? '0' : '1')}";
+    }
 
-            foreach (var item in tg)
+    private sealed class EquivalenceClass
+    {
+        public int Id { get; init; }
+        public string SignatureKey { get; init; } = string.Empty;
+        public IReadOnlyList<SegmentFingerprint> Fingerprints { get; init; } = [];
+        public List<DuplicateFileItem> Items { get; } = [];
+        public HashSet<int> CompatiblePeerIds { get; } = [];
+    }
+
+    /// <summary>
+    /// Evaluates QuickCheck items using exact equivalence classes + compatibility graph (zero I/O).
+    /// - Splits surviving files into connected components of compatible classes (each component >= 2 files).
+    /// - Guarantees non-matching files never merge into the same ProbableMatch subgroup via a corrupt bridge.
+    /// - Flags IsSuspectedCorrupt on any class that has an all-zero segment opposed by a compatible peer's non-zero segment.
+    /// - Computes MatchedSegmentCount / TotalSegmentCount for every item.
+    /// </summary>
+    public static List<List<DuplicateFileItem>> EvaluateQuickCheckComponents(
+        IReadOnlyList<DuplicateFileItem> items,
+        bool detectSuspectedCorruption)
+    {
+        if (items.Count < 2)
+        {
+            return [];
+        }
+
+        // 1. Group into exact N-segment equivalence classes
+        var classMap = new Dictionary<string, EquivalenceClass>(StringComparer.OrdinalIgnoreCase);
+        var classes = new List<EquivalenceClass>();
+
+        foreach (var item in items)
+        {
+            var sigKey = BuildSignatureKey(item);
+            if (!classMap.TryGetValue(sigKey, out var eq))
             {
-                item.MatchKind = isProbable ? DuplicateMatchKind.ProbableMatch : DuplicateMatchKind.CandidateOnly;
-                item.SubGroupLabel = label;
-                item.IsSuspectedCorrupt = detectSuspectedCorruption && item.IsTailAllZero && hasAnyNonZeroTail;
+                eq = new EquivalenceClass
+                {
+                    Id = classes.Count,
+                    SignatureKey = sigKey,
+                    Fingerprints = item.SegmentFingerprints ?? []
+                };
+                classMap[sigKey] = eq;
+                classes.Add(eq);
+            }
+            eq.Items.Add(item);
+        }
+
+        // 2. Build compatibility edges between distinct equivalence classes
+        if (detectSuspectedCorruption)
+        {
+            for (int i = 0; i < classes.Count; i++)
+            {
+                for (int j = i + 1; j < classes.Count; j++)
+                {
+                    if (AreQuickCheckCompatible(classes[i].Items[0], classes[j].Items[0], allowZeroTolerance: true))
+                    {
+                        classes[i].CompatiblePeerIds.Add(j);
+                        classes[j].CompatiblePeerIds.Add(i);
+                    }
+                }
             }
         }
 
-        // Order within candidate group: non-corrupt ProbableMatch (A, B...), non-corrupt CandidateOnly, then SuspectedCorrupt
-        items.Sort(static (a, b) =>
+        // 3. Extract connected components of surviving classes (|Items| >= 2 OR CompatiblePeerIds.Count > 0)
+        var visited = new bool[classes.Count];
+        var resultComponents = new List<List<DuplicateFileItem>>();
+
+        for (int i = 0; i < classes.Count; i++)
+        {
+            if (visited[i])
+            {
+                continue;
+            }
+
+            bool alive = classes[i].Items.Count >= 2 || classes[i].CompatiblePeerIds.Count > 0;
+            if (!alive)
+            {
+                visited[i] = true;
+                continue;
+            }
+
+            var compClasses = new List<EquivalenceClass>();
+            var queue = new Queue<int>();
+            visited[i] = true;
+            queue.Enqueue(i);
+
+            while (queue.Count > 0)
+            {
+                int cur = queue.Dequeue();
+                compClasses.Add(classes[cur]);
+                foreach (int nb in classes[cur].CompatiblePeerIds)
+                {
+                    if (!visited[nb])
+                    {
+                        visited[nb] = true;
+                        queue.Enqueue(nb);
+                    }
+                }
+            }
+
+            var compItems = EvaluateSingleComponent(compClasses, detectSuspectedCorruption);
+            if (compItems.Count >= 2)
+            {
+                resultComponents.Add(compItems);
+            }
+        }
+
+        return resultComponents;
+    }
+
+    private static List<DuplicateFileItem> EvaluateSingleComponent(
+        List<EquivalenceClass> compClasses,
+        bool detectSuspectedCorruption)
+    {
+        var classById = compClasses.ToDictionary(static c => c.Id);
+        var isCorruptByClass = new Dictionary<int, bool>(compClasses.Count);
+        var matchedByClass = new Dictionary<int, int>(compClasses.Count);
+        int totalSegments = compClasses.Max(static c => c.Fingerprints.Count);
+
+        // Determine IsSuspectedCorrupt for each equivalence class in this component:
+        // True iff some segment k is all-zero in this class while at least one compatible peer has non-zero at segment k.
+        foreach (var eq in compClasses)
+        {
+            bool isCorrupt = false;
+            if (detectSuspectedCorruption && eq.Fingerprints.Count > 0 && eq.CompatiblePeerIds.Count > 0)
+            {
+                for (int k = 1; k < eq.Fingerprints.Count && !isCorrupt; k++)
+                {
+                    if (!eq.Fingerprints[k].IsAllZero)
+                    {
+                        continue;
+                    }
+
+                    foreach (int peerId in eq.CompatiblePeerIds)
+                    {
+                        var peer = classById[peerId];
+                        if (k < peer.Fingerprints.Count && !peer.Fingerprints[k].IsAllZero)
+                        {
+                            isCorrupt = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            isCorruptByClass[eq.Id] = isCorrupt;
+        }
+
+        // Compute MatchedSegmentCount for each class
+        foreach (var eq in compClasses)
+        {
+            bool isCorrupt = isCorruptByClass[eq.Id];
+            int n = eq.Fingerprints.Count;
+
+            if (!isCorrupt && eq.Items.Count >= 2)
+            {
+                matchedByClass[eq.Id] = n;
+            }
+            else if (n > 0 && eq.CompatiblePeerIds.Count > 0)
+            {
+                // Prefer measuring matched segments against healthy compatible peers if available
+                var healthyPeers = eq.CompatiblePeerIds.Where(pid => !isCorruptByClass[pid]).ToList();
+                var comparePeers = healthyPeers.Count > 0 ? healthyPeers : eq.CompatiblePeerIds.ToList();
+
+                int bestMatched = 0;
+                foreach (int pid in comparePeers)
+                {
+                    int m = CountMatchingSegments(eq.Fingerprints, classById[pid].Fingerprints);
+                    if (m > bestMatched)
+                    {
+                        bestMatched = m;
+                    }
+                }
+                matchedByClass[eq.Id] = bestMatched;
+            }
+            else
+            {
+                matchedByClass[eq.Id] = n;
+            }
+        }
+
+        // Order classes deterministically so ProbableMatch subgroups get stable A, B, C... labels
+        var orderedClasses = compClasses
+            .OrderBy(c => isCorruptByClass[c.Id] ? 1 : 0)
+            .ThenByDescending(static c => c.Items.Count)
+            .ThenBy(static c => c.SignatureKey, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        int subGroupIndex = 0;
+        var allItems = new List<DuplicateFileItem>();
+
+        foreach (var eq in orderedClasses)
+        {
+            bool isCorrupt = isCorruptByClass[eq.Id];
+            bool isProbable = !isCorrupt && eq.Items.Count >= 2;
+            string? label = isProbable ? FormatSubGroupLabel(subGroupIndex++) : null;
+            int matched = matchedByClass[eq.Id];
+
+            foreach (var item in eq.Items)
+            {
+                item.MatchKind = isProbable ? DuplicateMatchKind.ProbableMatch : DuplicateMatchKind.CandidateOnly;
+                item.SubGroupLabel = label;
+                item.IsSuspectedCorrupt = isCorrupt;
+                item.MatchedSegmentCount = matched;
+                item.TotalSegmentCount = totalSegments;
+                allItems.Add(item);
+            }
+        }
+
+        // Order items within the group: healthy ProbableMatch (A, B...), healthy keeper CandidateOnly, then SuspectedCorrupt
+        allItems.Sort(static (a, b) =>
         {
             int rankA = GetItemDisplayRank(a);
             int rankB = GetItemDisplayRank(b);
@@ -246,15 +564,23 @@ public sealed class DuplicateGroup
                 return subCmp;
             }
 
+            int segCmp = b.MatchedSegmentCount.CompareTo(a.MatchedSegmentCount);
+            if (segCmp != 0)
+            {
+                return segCmp;
+            }
+
             return StringComparer.OrdinalIgnoreCase.Compare(a.GetFullPath(), b.GetFullPath());
         });
+
+        return allItems;
     }
 
     private static int GetItemDisplayRank(DuplicateFileItem item)
     {
         if (item.IsSuspectedCorrupt)
         {
-            return item.MatchKind == DuplicateMatchKind.ProbableMatch ? 3 : 4;
+            return 3;
         }
 
         return item.MatchKind switch
@@ -267,7 +593,6 @@ public sealed class DuplicateGroup
 
     private static string FormatSubGroupLabel(int index)
     {
-        // A, B, ..., Z, AA, AB...
         string result = string.Empty;
         int n = index;
         do
@@ -279,13 +604,14 @@ public sealed class DuplicateGroup
     }
 
     /// <summary>
-    /// Re-evaluates a group after files have been removed (deleted), without performing extra disk I/O.
-    /// Returns null if fewer than 2 files remain.
+    /// Re-evaluates a group after files have been removed (deleted), with zero extra disk I/O.
+    /// Returns 0, 1, or multiple surviving groups (e.g., if removing a corrupt bridge splits two independent subgroups).
     /// </summary>
-    public static DuplicateGroup? ReevaluateAfterRemoval(
+    public static IReadOnlyList<DuplicateGroup> ReevaluateAfterRemoval(
         DuplicateGroup original,
         IReadOnlySet<string> removedFullPaths,
-        bool detectSuspectedCorruption)
+        bool detectSuspectedCorruption,
+        ref int nextGroupId)
     {
         var remaining = original.Files
             .Where(f => !removedFullPaths.Contains(f.GetFullPath()))
@@ -293,18 +619,39 @@ public sealed class DuplicateGroup
 
         if (remaining.Count < 2)
         {
-            return null;
+            return [];
         }
 
-        if (original.ComparisonMode == DuplicateComparisonMode.QuickCheck)
+        if (original.ComparisonMode == DuplicateComparisonMode.FullCheck)
         {
-            EvaluateQuickCheckItems(remaining, detectSuspectedCorruption);
+            return [BuildGroupFromRemaining(original.GroupId, original.FileSize, original.Sha256Hex, remaining, DuplicateComparisonMode.FullCheck)];
         }
 
-        // Recompute distinct physical count & hard-link flags from stored PhysicalId
+        var components = EvaluateQuickCheckComponents(remaining, detectSuspectedCorruption);
+        if (components.Count == 0)
+        {
+            return [];
+        }
+
+        var result = new List<DuplicateGroup>(components.Count);
+        for (int i = 0; i < components.Count; i++)
+        {
+            int gid = i == 0 ? original.GroupId : nextGroupId++;
+            result.Add(BuildGroupFromRemaining(gid, original.FileSize, original.Sha256Hex, components[i], DuplicateComparisonMode.QuickCheck));
+        }
+        return result;
+    }
+
+    private static DuplicateGroup BuildGroupFromRemaining(
+        int groupId,
+        long fileSize,
+        string sha256Hex,
+        List<DuplicateFileItem> items,
+        DuplicateComparisonMode mode)
+    {
         var physCounts = new Dictionary<FilePhysicalId, List<DuplicateFileItem>>();
         int unidentified = 0;
-        foreach (var item in remaining)
+        foreach (var item in items)
         {
             item.HardLinkGroupId = 0;
             item.IsHardLinkMember = false;
@@ -341,13 +688,13 @@ public sealed class DuplicateGroup
 
         int distinctPhysical = physCounts.Count + unidentified;
         return new DuplicateGroup(
-            groupId: original.GroupId,
-            fileSize: original.FileSize,
-            sha256Hex: original.Sha256Hex,
-            files: remaining,
+            groupId: groupId,
+            fileSize: fileSize,
+            sha256Hex: sha256Hex,
+            files: items,
             distinctPhysicalCount: distinctPhysical,
             hasHardLinks: hasHardLinks,
-            comparisonMode: original.ComparisonMode);
+            comparisonMode: mode);
     }
 }
 

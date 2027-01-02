@@ -16,7 +16,8 @@ public sealed class DuplicateDetectionOptions
     public bool ExcludeCloudPlaceholders { get; init; } = true;
     public bool FullCheckUnlimited { get; init; } = false;
     public long FullCheckThresholdBytes { get; init; } = 100L * BytesPerMiB;
-    public long QuickCheckSampleSizeBytes { get; init; } = 5L * BytesPerMiB;
+    public long QuickCheckSegmentSizeBytes { get; init; } = 512L * 1024L;
+    public int QuickCheckSegmentCount { get; init; } = 10;
     public bool DetectSuspectedCorruption { get; init; } = true;
     public IReadOnlyList<string> ExcludePatterns { get; init; } = [];
     public int MaxConsecutiveNetworkErrors { get; init; } = 20;
@@ -26,7 +27,8 @@ public sealed class DuplicateDetectionOptions
         long fileSizeBytes,
         bool fullCheckUnlimited,
         long fullCheckThresholdBytes,
-        long quickCheckSampleSizeBytes)
+        long quickCheckSegmentSizeBytes,
+        int quickCheckSegmentCount = 10)
     {
         if (fullCheckUnlimited)
         {
@@ -38,15 +40,36 @@ public sealed class DuplicateDetectionOptions
             return DuplicateComparisonMode.FullCheck;
         }
 
-        // Prevent 64-bit overflow when computing 2 * S
-        long sample = Math.Max(1L, quickCheckSampleSizeBytes);
-        long doubleSample = sample > long.MaxValue / 2 ? long.MaxValue : sample * 2L;
-        if (fileSizeBytes <= doubleSample)
+        // Prevent 64-bit overflow when computing N * C
+        long segSize = Math.Max(1L, quickCheckSegmentSizeBytes);
+        int segCount = Math.Clamp(quickCheckSegmentCount, AppSettings.MinQuickCheckSegmentCount, AppSettings.MaxQuickCheckSegmentCount);
+        long totalSampleBytes = segCount > long.MaxValue / segSize ? long.MaxValue : segSize * segCount;
+        if (fileSizeBytes <= totalSampleBytes)
         {
             return DuplicateComparisonMode.FullCheck;
         }
 
         return DuplicateComparisonMode.QuickCheck;
+    }
+
+    /// <summary>
+    /// Computes N ascending, non-overlapping segment start offsets across [0, fileSizeBytes - segmentSizeBytes],
+    /// always including offset 0 (head) and fileSizeBytes - segmentSizeBytes (tail) with N - 2 evenly spaced interior offsets.
+    /// </summary>
+    public static long[] ComputeSegmentOffsets(long fileSizeBytes, long segmentSizeBytes, int segmentCount)
+    {
+        int n = Math.Clamp(segmentCount, AppSettings.MinQuickCheckSegmentCount, AppSettings.MaxQuickCheckSegmentCount);
+        long maxOffset = Math.Max(0L, fileSizeBytes - segmentSizeBytes);
+        var offsets = new long[n];
+        offsets[0] = 0;
+        offsets[n - 1] = maxOffset;
+
+        for (int i = 1; i < n - 1; i++)
+        {
+            offsets[i] = (long)Math.Round((double)maxOffset * i / (n - 1));
+        }
+
+        return offsets;
     }
 }
 
@@ -85,15 +108,27 @@ public sealed class DuplicateDetectionPipeline
         DateTime LastWriteTimeUtc,
         StorageProfile Profile);
 
-    private readonly record struct QuickHeadCandidate(
-        FileCandidate Candidate,
-        string HeadHashHex);
+    private sealed class QuickTrackedFile
+    {
+        public FileCandidate Candidate { get; init; }
+        public SegmentFingerprint[] Fingerprints { get; init; } = [];
+    }
 
-    private readonly record struct QuickEvaluatedCandidate(
-        FileCandidate Candidate,
-        string HeadHashHex,
-        string TailHashHex,
-        bool IsTailAllZero);
+    private sealed class QuickEquivalenceClass
+    {
+        public int Id { get; set; }
+        public SegmentFingerprint LastSegment { get; init; }
+        public List<QuickTrackedFile> Files { get; } = [];
+    }
+
+    private sealed class QuickBucketState
+    {
+        public long FileSize { get; init; }
+        public string HeadHashHex { get; init; } = string.Empty;
+        public long[] Offsets { get; init; } = [];
+        public List<QuickEquivalenceClass> Classes { get; set; } = [];
+        public Dictionary<int, HashSet<int>> CompatiblePeers { get; set; } = [];
+    }
 
     public async Task<DuplicateDetectionResult> DetectAsync(
         IEnumerable<string> targetPaths,
@@ -106,7 +141,8 @@ public sealed class DuplicateDetectionPipeline
         long effectiveMinSize = Math.Max(1, options.MinFileSizeBytes);
         bool fullCheckUnlimited = options.FullCheckUnlimited;
         long fullCheckThreshold = Math.Max(0, options.FullCheckThresholdBytes);
-        long quickSampleSize = Math.Max(1, options.QuickCheckSampleSizeBytes);
+        long quickSegmentSize = Math.Max(1, options.QuickCheckSegmentSizeBytes);
+        int quickSegmentCount = Math.Clamp(options.QuickCheckSegmentCount, AppSettings.MinQuickCheckSegmentCount, AppSettings.MaxQuickCheckSegmentCount);
         bool detectCorruption = options.DetectSuspectedCorruption;
 
         var stopwatch = Stopwatch.StartNew();
@@ -280,7 +316,8 @@ public sealed class DuplicateDetectionPipeline
                 kv.Key,
                 fullCheckUnlimited,
                 fullCheckThreshold,
-                quickSampleSize);
+                quickSegmentSize,
+                quickSegmentCount);
 
             if (mode == DuplicateComparisonMode.FullCheck)
             {
@@ -478,62 +515,66 @@ public sealed class DuplicateDetectionPipeline
         }
 
         // =========================================================================
-        // BRANCH B: QUICK CHECK (Head S bytes -> discard singletons -> Tail S bytes + 0x00 check)
+        // BRANCH B: QUICK CHECK (Zero-tolerant multi-point distributed sampling with immediate pruning)
         // =========================================================================
         if (!cancellationToken.IsCancellationRequested && !abortedByNetwork && quickCheckSizeGroups.Count > 0)
         {
-            Volatile.Write(ref phase, LocalizationService.Instance.Get("Dup.Stage.QuickHead"));
-            var headCandidates = quickCheckSizeGroups.SelectMany(static g => g).ToList();
+            // Stage 0: Head segment (offset 0) — exact match required to form initial candidate buckets
+            Volatile.Write(ref phase, LocalizationService.Instance.Format("Dup.Stage.QuickSegmentFormat", 1, quickSegmentCount));
+            var stage0Candidates = quickCheckSizeGroups.SelectMany(static g => g).ToList();
             quickCheckSizeGroups.Clear();
             quickCheckSizeGroups.TrimExcess();
 
-            Interlocked.Exchange(ref totalCandidates, headCandidates.Count);
+            Interlocked.Exchange(ref totalCandidates, stage0Candidates.Count);
             Interlocked.Exchange(ref processedCandidates, 0);
 
-            var headBuckets = new ConcurrentDictionary<(long Size, string HeadHash), ConcurrentBag<QuickHeadCandidate>>();
+            var headBuckets = new ConcurrentDictionary<(long Size, string HeadHash), ConcurrentBag<QuickTrackedFile>>();
             using (var hashThrottle = new StorageThrottlePool())
             {
                 var consecutiveNetErr = new AtomicCounter();
-                using var headCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                var headToken = headCts.Token;
+                using var seg0Cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                var seg0Token = seg0Cts.Token;
 
-                int maxDegree = Math.Max(1, headCandidates.Max(static c => c.Profile.HashConcurrency));
+                int maxDegree = Math.Max(1, stage0Candidates.Max(static c => c.Profile.HashConcurrency));
                 await Parallel.ForEachAsync(
-                    headCandidates,
+                    stage0Candidates,
                     new ParallelOptions { MaxDegreeOfParallelism = maxDegree, CancellationToken = CancellationToken.None },
                     async (candidate, _) =>
                     {
-                        if (headToken.IsCancellationRequested) return;
+                        if (seg0Token.IsCancellationRequested) return;
 
                         var fullPath = GetCandidateFullPath(candidate);
                         Volatile.Write(ref currentPath, fullPath);
 
                         var sem = hashThrottle.GetSemaphore(candidate.Profile.ResourceKey, candidate.Profile.HashConcurrency);
-                        try { await sem.WaitAsync(headToken).ConfigureAwait(false); }
+                        try { await sem.WaitAsync(seg0Token).ConfigureAwait(false); }
                         catch (OperationCanceledException) { return; }
 
                         try
                         {
-                            var headHash = await ExecuteWithNetworkRetryRefAsync(
-                                () => _hashService.ComputeHeadHashAsync(
+                            var seg0 = await ExecuteWithNetworkRetrySegmentAsync(
+                                () => _hashService.ComputeSegmentHashAndZeroCheckAsync(
                                     fullPath,
                                     candidate.Size,
-                                    quickSampleSize,
+                                    offset: 0,
+                                    segmentBytes: quickSegmentSize,
                                     candidate.LastWriteTimeUtc,
                                     candidate.Profile.ReadBufferSizeBytes,
-                                    headToken),
+                                    seg0Token),
                                 fullPath,
                                 candidate.Profile.IsNetwork,
                                 issues,
                                 options.MaxConsecutiveNetworkErrors,
                                 consecutiveNetErr,
-                                () => { abortedByNetwork = true; headCts.Cancel(); },
-                                headToken).ConfigureAwait(false);
+                                () => { abortedByNetwork = true; seg0Cts.Cancel(); },
+                                seg0Token).ConfigureAwait(false);
 
-                            if (headHash is not null)
+                            if (seg0.HasValue)
                             {
-                                var bag = headBuckets.GetOrAdd((candidate.Size, headHash), static _ => []);
-                                bag.Add(new QuickHeadCandidate(candidate, headHash));
+                                var fps = new SegmentFingerprint[quickSegmentCount];
+                                fps[0] = new SegmentFingerprint(seg0.Value.HashHex, seg0.Value.IsAllZero);
+                                var bag = headBuckets.GetOrAdd((candidate.Size, seg0.Value.HashHex), static _ => []);
+                                bag.Add(new QuickTrackedFile { Candidate = candidate, Fingerprints = fps });
                             }
                         }
                         finally
@@ -544,75 +585,115 @@ public sealed class DuplicateDetectionPipeline
                     }).ConfigureAwait(false);
             }
 
-            headCandidates.Clear();
-            headCandidates.TrimExcess();
+            stage0Candidates.Clear();
+            stage0Candidates.TrimExcess();
 
-            // Only files with >=1 head-matching peer proceed to Tail S-byte check!
-            var tailInputCandidates = new List<QuickHeadCandidate>();
-            foreach (var bag in headBuckets.Values)
+            // Initialize active buckets (discard singletons immediately)
+            var activeBuckets = new List<QuickBucketState>();
+            foreach (var kv in headBuckets)
             {
-                if (bag.Count >= 2)
+                if (kv.Value.Count < 2)
                 {
-                    tailInputCandidates.AddRange(bag);
+                    continue;
                 }
+
+                var files = kv.Value.ToList();
+                var initClass = new QuickEquivalenceClass
+                {
+                    Id = 0,
+                    LastSegment = files[0].Fingerprints[0]
+                };
+                initClass.Files.AddRange(files);
+
+                activeBuckets.Add(new QuickBucketState
+                {
+                    FileSize = kv.Key.Size,
+                    HeadHashHex = kv.Key.HeadHash,
+                    Offsets = DuplicateDetectionOptions.ComputeSegmentOffsets(kv.Key.Size, quickSegmentSize, quickSegmentCount),
+                    Classes = [initClass],
+                    CompatiblePeers = new Dictionary<int, HashSet<int>> { [0] = [] }
+                });
             }
             headBuckets.Clear();
 
-            if (!cancellationToken.IsCancellationRequested && !abortedByNetwork && tailInputCandidates.Count > 0)
+            // Stages k = 1 .. N - 1: read segment k ONLY for surviving candidates, intersect compatibility graph, prune immediately
+            for (int segIdx = 1; segIdx < quickSegmentCount && activeBuckets.Count > 0; segIdx++)
             {
-                Volatile.Write(ref phase, LocalizationService.Instance.Get("Dup.Stage.QuickTail"));
-                Interlocked.Exchange(ref totalCandidates, tailInputCandidates.Count);
+                if (cancellationToken.IsCancellationRequested || abortedByNetwork)
+                {
+                    break;
+                }
+
+                int currentSeg = segIdx;
+                Volatile.Write(ref phase, LocalizationService.Instance.Format("Dup.Stage.QuickSegmentFormat", currentSeg + 1, quickSegmentCount));
+
+                var workItems = new List<(QuickBucketState Bucket, QuickTrackedFile Tracked)>();
+                foreach (var bucket in activeBuckets)
+                {
+                    foreach (var eq in bucket.Classes)
+                    {
+                        foreach (var tf in eq.Files)
+                        {
+                            workItems.Add((bucket, tf));
+                        }
+                    }
+                }
+
+                if (workItems.Count == 0)
+                {
+                    break;
+                }
+
+                Interlocked.Exchange(ref totalCandidates, workItems.Count);
                 Interlocked.Exchange(ref processedCandidates, 0);
 
-                var evaluatedByHead = new ConcurrentDictionary<(long Size, string HeadHash), ConcurrentBag<QuickEvaluatedCandidate>>();
+                var readSucceeded = new ConcurrentDictionary<QuickTrackedFile, SegmentFingerprint>();
                 using (var hashThrottle = new StorageThrottlePool())
                 {
                     var consecutiveNetErr = new AtomicCounter();
-                    using var tailCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    var tailToken = tailCts.Token;
+                    using var segCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    var segToken = segCts.Token;
 
-                    int maxDegree = Math.Max(1, tailInputCandidates.Max(static c => c.Candidate.Profile.HashConcurrency));
+                    int maxDegree = Math.Max(1, workItems.Max(static w => w.Tracked.Candidate.Profile.HashConcurrency));
                     await Parallel.ForEachAsync(
-                        tailInputCandidates,
+                        workItems,
                         new ParallelOptions { MaxDegreeOfParallelism = maxDegree, CancellationToken = CancellationToken.None },
-                        async (hc, _) =>
+                        async (work, _) =>
                         {
-                            if (tailToken.IsCancellationRequested) return;
+                            if (segToken.IsCancellationRequested) return;
 
-                            var candidate = hc.Candidate;
+                            var candidate = work.Tracked.Candidate;
                             var fullPath = GetCandidateFullPath(candidate);
                             Volatile.Write(ref currentPath, fullPath);
 
                             var sem = hashThrottle.GetSemaphore(candidate.Profile.ResourceKey, candidate.Profile.HashConcurrency);
-                            try { await sem.WaitAsync(tailToken).ConfigureAwait(false); }
+                            try { await sem.WaitAsync(segToken).ConfigureAwait(false); }
                             catch (OperationCanceledException) { return; }
 
                             try
                             {
-                                var tailResult = await ExecuteWithNetworkRetryTailAsync(
-                                    () => _hashService.ComputeTailHashAndZeroCheckAsync(
+                                var segResult = await ExecuteWithNetworkRetrySegmentAsync(
+                                    () => _hashService.ComputeSegmentHashAndZeroCheckAsync(
                                         fullPath,
                                         candidate.Size,
-                                        quickSampleSize,
+                                        offset: work.Bucket.Offsets[currentSeg],
+                                        segmentBytes: quickSegmentSize,
                                         candidate.LastWriteTimeUtc,
                                         candidate.Profile.ReadBufferSizeBytes,
-                                        tailToken),
+                                        segToken),
                                     fullPath,
                                     candidate.Profile.IsNetwork,
                                     issues,
                                     options.MaxConsecutiveNetworkErrors,
                                     consecutiveNetErr,
-                                    () => { abortedByNetwork = true; tailCts.Cancel(); },
-                                    tailToken).ConfigureAwait(false);
+                                    () => { abortedByNetwork = true; segCts.Cancel(); },
+                                    segToken).ConfigureAwait(false);
 
-                                if (tailResult.HasValue)
+                                if (segResult.HasValue)
                                 {
-                                    var bag = evaluatedByHead.GetOrAdd((candidate.Size, hc.HeadHashHex), static _ => []);
-                                    bag.Add(new QuickEvaluatedCandidate(
-                                        candidate,
-                                        hc.HeadHashHex,
-                                        tailResult.Value.TailHashHex,
-                                        tailResult.Value.IsAllZero));
+                                    var fp = new SegmentFingerprint(segResult.Value.HashHex, segResult.Value.IsAllZero);
+                                    work.Tracked.Fingerprints[currentSeg] = fp;
+                                    readSucceeded[work.Tracked] = fp;
                                 }
                             }
                             finally
@@ -623,45 +704,64 @@ public sealed class DuplicateDetectionPipeline
                         }).ConfigureAwait(false);
                 }
 
-                tailInputCandidates.Clear();
-                tailInputCandidates.TrimExcess();
-
-                Volatile.Write(ref phase, LocalizationService.Instance.Get("Dup.Stage.HardLink"));
-                foreach (var kv in evaluatedByHead)
+                // Refine equivalence classes & strictly intersect compatibility graph (zero partner swapping!)
+                var nextActiveBuckets = new List<QuickBucketState>(activeBuckets.Count);
+                foreach (var bucket in activeBuckets)
                 {
-                    if (kv.Value.Count < 2) continue;
-
-                    var items = kv.Value
-                        .Select(ec => new DuplicateFileItem(
-                            directoryId: ec.Candidate.DirectoryId,
-                            fileName: ec.Candidate.FileName,
-                            size: ec.Candidate.Size,
-                            lastWriteTimeUtc: ec.Candidate.LastWriteTimeUtc,
-                            storageType: ec.Candidate.Profile.StorageType,
-                            isNetwork: ec.Candidate.Profile.IsNetwork,
-                            directoryTable: directoryTable)
-                        {
-                            HeadHashHex = ec.HeadHashHex,
-                            TailHashHex = ec.TailHashHex,
-                            IsTailAllZero = ec.IsTailAllZero
-                        })
-                        .ToList();
-
-                    DuplicateGroup.EvaluateQuickCheckItems(items, detectCorruption);
-                    var (distinctPhysicalCount, hasHardLinks) = _hardLinkChecker.AnalyzeGroup(items);
-
-                    groups.Add(new DuplicateGroup(
-                        groupId: nextGroupId++,
-                        fileSize: kv.Key.Size,
-                        sha256Hex: kv.Key.HeadHash,
-                        files: items,
-                        distinctPhysicalCount: distinctPhysicalCount,
-                        hasHardLinks: hasHardLinks,
-                        comparisonMode: DuplicateComparisonMode.QuickCheck));
+                    if (RefineBucketAndPrune(bucket, readSucceeded, detectCorruption))
+                    {
+                        nextActiveBuckets.Add(bucket);
+                    }
                 }
-
-                evaluatedByHead.Clear();
+                activeBuckets = nextActiveBuckets;
             }
+
+            if (!cancellationToken.IsCancellationRequested && !abortedByNetwork && activeBuckets.Count > 0)
+            {
+                Volatile.Write(ref phase, LocalizationService.Instance.Get("Dup.Stage.HardLink"));
+                foreach (var bucket in activeBuckets)
+                {
+                    var items = new List<DuplicateFileItem>();
+                    foreach (var eq in bucket.Classes)
+                    {
+                        foreach (var tf in eq.Files)
+                        {
+                            var fps = tf.Fingerprints;
+                            items.Add(new DuplicateFileItem(
+                                directoryId: tf.Candidate.DirectoryId,
+                                fileName: tf.Candidate.FileName,
+                                size: tf.Candidate.Size,
+                                lastWriteTimeUtc: tf.Candidate.LastWriteTimeUtc,
+                                storageType: tf.Candidate.Profile.StorageType,
+                                isNetwork: tf.Candidate.Profile.IsNetwork,
+                                directoryTable: directoryTable)
+                            {
+                                SegmentFingerprints = fps,
+                                HeadHashHex = fps[0].HashHex,
+                                TailHashHex = fps[^1].HashHex,
+                                IsTailAllZero = fps[^1].IsAllZero,
+                                TotalSegmentCount = quickSegmentCount
+                            });
+                        }
+                    }
+
+                    var components = DuplicateGroup.EvaluateQuickCheckComponents(items, detectCorruption);
+                    foreach (var compItems in components)
+                    {
+                        var (distinctPhysicalCount, hasHardLinks) = _hardLinkChecker.AnalyzeGroup(compItems);
+                        groups.Add(new DuplicateGroup(
+                            groupId: nextGroupId++,
+                            fileSize: bucket.FileSize,
+                            sha256Hex: bucket.HeadHashHex,
+                            files: compItems,
+                            distinctPhysicalCount: distinctPhysicalCount,
+                            hasHardLinks: hasHardLinks,
+                            comparisonMode: DuplicateComparisonMode.QuickCheck));
+                    }
+                }
+            }
+
+            activeBuckets.Clear();
         }
         else
         {
@@ -1024,8 +1124,202 @@ public sealed class DuplicateDetectionPipeline
         }
     }
 
-    private static async Task<TailHashResult?> ExecuteWithNetworkRetryTailAsync(
-        Func<Task<TailHashResult>> operation,
+    /// <summary>
+    /// Refines a QuickBucketState after reading segment k:
+    /// - Splits each old equivalence class by segment k's (HashHex, IsAllZero).
+    /// - Strictly intersects compatibility edges with the previous stage's compatibility graph (no partner swapping!).
+    /// - Immediately prunes any isolated singleton class (no exact peers and no zero-tolerant compatible peers).
+    /// </summary>
+    private static bool RefineBucketAndPrune(
+        QuickBucketState bucket,
+        ConcurrentDictionary<QuickTrackedFile, SegmentFingerprint> readSucceeded,
+        bool detectCorruption)
+    {
+        var oldClasses = bucket.Classes;
+        var oldPeers = bucket.CompatiblePeers;
+
+        var newClasses = new List<QuickEquivalenceClass>();
+        var oldToNew = new Dictionary<int, List<QuickEquivalenceClass>>(oldClasses.Count);
+
+        foreach (var oldClass in oldClasses)
+        {
+            var splitMap = new Dictionary<(string Hash, bool IsZero), QuickEquivalenceClass>();
+            var created = new List<QuickEquivalenceClass>();
+
+            foreach (var tf in oldClass.Files)
+            {
+                if (!readSucceeded.TryGetValue(tf, out var fp))
+                {
+                    continue;
+                }
+
+                var key = (fp.HashHex, fp.IsAllZero);
+                if (!splitMap.TryGetValue(key, out var sub))
+                {
+                    sub = new QuickEquivalenceClass
+                    {
+                        Id = newClasses.Count,
+                        LastSegment = fp
+                    };
+                    splitMap[key] = sub;
+                    newClasses.Add(sub);
+                    created.Add(sub);
+                }
+                sub.Files.Add(tf);
+            }
+
+            if (created.Count > 0)
+            {
+                oldToNew[oldClass.Id] = created;
+            }
+        }
+
+        if (newClasses.Count == 0)
+        {
+            bucket.Classes = [];
+            bucket.CompatiblePeers = [];
+            return false;
+        }
+
+        var nextPeers = new Dictionary<int, HashSet<int>>(newClasses.Count);
+        for (int i = 0; i < newClasses.Count; i++)
+        {
+            nextPeers[i] = [];
+        }
+
+        void AddEdge(int a, int b)
+        {
+            if (a != b)
+            {
+                nextPeers[a].Add(b);
+                nextPeers[b].Add(a);
+            }
+        }
+
+        if (detectCorruption)
+        {
+            // 1. Within-class splits (oldA == oldB): distinct sub-classes have different hashes,
+            //    so they remain compatible ONLY if one of them is all-zero.
+            foreach (var created in oldToNew.Values)
+            {
+                QuickEquivalenceClass? zeroSub = null;
+                foreach (var sub in created)
+                {
+                    if (sub.LastSegment.IsAllZero)
+                    {
+                        zeroSub = sub;
+                        break;
+                    }
+                }
+
+                if (zeroSub is not null)
+                {
+                    foreach (var other in created)
+                    {
+                        if (other.Id != zeroSub.Id)
+                        {
+                            AddEdge(zeroSub.Id, other.Id);
+                        }
+                    }
+                }
+            }
+
+            // 2. Cross-class pairs (oldA < oldB) that were ALREADY compatible across all previous segments 0..k-1
+            foreach (var kv in oldPeers)
+            {
+                int oldA = kv.Key;
+                if (!oldToNew.TryGetValue(oldA, out var subsA))
+                {
+                    continue;
+                }
+
+                foreach (int oldB in kv.Value)
+                {
+                    if (oldB <= oldA || !oldToNew.TryGetValue(oldB, out var subsB))
+                    {
+                        continue;
+                    }
+
+                    // Index subsB by hash for O(1) exact match + locate optional zero sub-class
+                    var byHashB = new Dictionary<string, QuickEquivalenceClass>(subsB.Count, StringComparer.OrdinalIgnoreCase);
+                    QuickEquivalenceClass? zeroB = null;
+                    foreach (var subB in subsB)
+                    {
+                        byHashB[subB.LastSegment.HashHex] = subB;
+                        if (subB.LastSegment.IsAllZero)
+                        {
+                            zeroB = subB;
+                        }
+                    }
+
+                    foreach (var subA in subsA)
+                    {
+                        if (subA.LastSegment.IsAllZero)
+                        {
+                            foreach (var subB in subsB)
+                            {
+                                AddEdge(subA.Id, subB.Id);
+                            }
+                        }
+                        else
+                        {
+                            if (byHashB.TryGetValue(subA.LastSegment.HashHex, out var exactB))
+                            {
+                                AddEdge(subA.Id, exactB.Id);
+                            }
+                            if (zeroB is not null)
+                            {
+                                AddEdge(subA.Id, zeroB.Id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Prune isolated singletons (Files.Count == 1 AND no compatible peers) and re-index densely
+        var surviving = new List<QuickEquivalenceClass>(newClasses.Count);
+        var idRemap = new Dictionary<int, int>(newClasses.Count);
+        for (int i = 0; i < newClasses.Count; i++)
+        {
+            var c = newClasses[i];
+            if (c.Files.Count >= 2 || nextPeers[c.Id].Count > 0)
+            {
+                idRemap[c.Id] = surviving.Count;
+                surviving.Add(c);
+            }
+        }
+
+        if (surviving.Count == 0)
+        {
+            bucket.Classes = [];
+            bucket.CompatiblePeers = [];
+            return false;
+        }
+
+        var remappedPeers = new Dictionary<int, HashSet<int>>(surviving.Count);
+        for (int i = 0; i < surviving.Count; i++)
+        {
+            int oldId = surviving[i].Id;
+            surviving[i].Id = i;
+            var peerSet = new HashSet<int>();
+            foreach (int p in nextPeers[oldId])
+            {
+                if (idRemap.TryGetValue(p, out int mapped))
+                {
+                    peerSet.Add(mapped);
+                }
+            }
+            remappedPeers[i] = peerSet;
+        }
+
+        bucket.Classes = surviving;
+        bucket.CompatiblePeers = remappedPeers;
+        return true;
+    }
+
+    private static async Task<SegmentHashResult?> ExecuteWithNetworkRetrySegmentAsync(
+        Func<Task<SegmentHashResult>> operation,
         string path,
         bool isNetwork,
         ConcurrentQueue<ScanIssue> issues,

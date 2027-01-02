@@ -56,7 +56,7 @@ public static class CsvExporter
         await using var stream = new FileStream(outputFilePath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true);
         await using var writer = new StreamWriter(stream, Utf8WithBom);
 
-        await writer.WriteLineAsync("GroupId,ComparisonMode,HashHex,FileSizeBytes,GroupFileCount,DistinctPhysicalCount,ReclaimableBytes,MatchKind,SubGroup,IsSuspectedCorrupt,ZipIntegrityStatus,FileName,FullPath,LastWriteTimeUtc,StorageType,IsHardLink,HardLinkGroupId").ConfigureAwait(false);
+        await writer.WriteLineAsync("GroupId,ComparisonMode,HashHex,FileSizeBytes,GroupFileCount,DistinctPhysicalCount,ReclaimableBytes,MatchKind,SubGroup,MatchedSegments,IsSuspectedCorrupt,ZipIntegrityStatus,FileName,FullPath,LastWriteTimeUtc,StorageType,IsHardLink,HardLinkGroupId").ConfigureAwait(false);
 
         foreach (var group in result.Groups)
         {
@@ -64,6 +64,10 @@ public static class CsvExporter
 
             foreach (var file in group.Files)
             {
+                string matchedSegs = file.TotalSegmentCount > 0
+                    ? $"{file.MatchedSegmentCount}/{file.TotalSegmentCount}"
+                    : string.Empty;
+
                 var line = string.Join(',',
                     group.GroupId.ToString(CultureInfo.InvariantCulture),
                     group.ComparisonMode.ToString(),
@@ -74,6 +78,7 @@ public static class CsvExporter
                     group.ReclaimableBytes.ToString(CultureInfo.InvariantCulture),
                     file.MatchKind.ToString(),
                     Escape(file.SubGroupLabel),
+                    Escape(matchedSegs),
                     file.IsSuspectedCorrupt ? "true" : "false",
                     file.ZipIntegrityStatus.ToString(),
                     Escape(file.FileName),

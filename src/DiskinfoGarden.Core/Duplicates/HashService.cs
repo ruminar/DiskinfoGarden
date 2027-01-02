@@ -12,6 +12,8 @@ public sealed class FileChangedDuringScanException : IOException
 
 public readonly record struct TailHashResult(string TailHashHex, bool IsAllZero);
 
+public readonly record struct SegmentHashResult(string HashHex, bool IsAllZero);
+
 public sealed class HashService
 {
     public const int PartialChunkSize = 4096;
@@ -185,6 +187,85 @@ public sealed class HashService
             Span<byte> hash = stackalloc byte[32];
             hasher.GetHashAndReset(hash);
             return new TailHashResult(Convert.ToHexStringLower(hash), isAllZero);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    /// <summary>
+    /// Streams exactly <paramref name="segmentBytes"/> starting at <paramref name="offset"/> into XxHash128
+    /// and checks whether every byte in that segment is 0x00.
+    /// Verifies file size and last-write time before and after reading so modified files are invalidated.
+    /// </summary>
+    public async Task<SegmentHashResult> ComputeSegmentHashAndZeroCheckAsync(
+        string filePath,
+        long knownFileSize,
+        long offset,
+        long segmentBytes,
+        DateTime? expectedLastWriteTimeUtc = null,
+        int bufferSizeBytes = StreamingSampleBufferSize,
+        CancellationToken cancellationToken = default)
+    {
+        var ioPath = LongPathHelper.ToSafeIoPath(filePath);
+        ValidateUnchangedMetadata(ioPath, knownFileSize, expectedLastWriteTimeUtc);
+
+        if (offset < 0 || segmentBytes <= 0 || offset + segmentBytes > knownFileSize)
+        {
+            throw new ArgumentOutOfRangeException(nameof(offset), "Segment range exceeds file size.");
+        }
+
+        int bufSize = (int)Math.Min(Math.Clamp(bufferSizeBytes, 64 * 1024, 4 * 1024 * 1024), segmentBytes);
+        using var stream = new FileStream(
+            ioPath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete,
+            bufferSize: bufSize,
+            options: FileOptions.Asynchronous);
+
+        if (stream.Length != knownFileSize)
+        {
+            throw new FileChangedDuringScanException("File size changed before segment read.");
+        }
+
+        if (offset > 0)
+        {
+            stream.Seek(offset, SeekOrigin.Begin);
+        }
+
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(bufSize);
+        try
+        {
+            var hasher = new XxHash128();
+            long remaining = segmentBytes;
+            bool isAllZero = true;
+
+            while (remaining > 0)
+            {
+                int toRead = (int)Math.Min(bufSize, remaining);
+                int read = await stream.ReadAsync(buffer.AsMemory(0, toRead), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    throw new FileChangedDuringScanException("Unexpected EOF while reading file segment.");
+                }
+
+                var slice = buffer.AsSpan(0, read);
+                if (isAllZero && slice.IndexOfAnyExcept((byte)0) >= 0)
+                {
+                    isAllZero = false;
+                }
+
+                hasher.Append(slice);
+                remaining -= read;
+            }
+
+            ValidateUnchangedMetadata(ioPath, knownFileSize, expectedLastWriteTimeUtc);
+
+            Span<byte> hashBytes = stackalloc byte[16];
+            hasher.GetCurrentHash(hashBytes);
+            return new SegmentHashResult(Convert.ToHexStringLower(hashBytes), isAllZero);
         }
         finally
         {

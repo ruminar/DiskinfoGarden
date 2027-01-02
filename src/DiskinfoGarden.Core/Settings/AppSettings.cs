@@ -27,15 +27,18 @@ public sealed class AppSettings
 {
     public const int MinFullCheckThresholdMiB = 0;
     public const int MaxFullCheckThresholdMiB = 102_400;
-    public const int MinQuickCheckSampleSizeMiB = 1;
-    public const int MaxQuickCheckSampleSizeMiB = 64;
+    public const double MinQuickCheckSegmentSizeMiB = 0.0625; // 64 KiB
+    public const double MaxQuickCheckSegmentSizeMiB = 64.0;
+    public const int MinQuickCheckSegmentCount = 2;
+    public const int MaxQuickCheckSegmentCount = 64;
 
     public long MinDuplicateFileSizeBytes { get; set; } = 1024;
     public bool ExcludeHiddenAndSystem { get; set; } = true;
     public bool ExcludeCloudPlaceholders { get; set; } = true;
     public bool FullCheckUnlimited { get; set; } = false;
     public int FullCheckThresholdMiB { get; set; } = 100;
-    public int QuickCheckSampleSizeMiB { get; set; } = 5;
+    public double QuickCheckSegmentSizeMiB { get; set; } = 0.5;
+    public int QuickCheckSegmentCount { get; set; } = 10;
     public bool DetectSuspectedCorruption { get; set; } = true;
     public List<string> ExcludePatterns { get; set; } =
     [
@@ -99,7 +102,8 @@ public sealed class AppSettings
             ExcludeCloudPlaceholders = ExcludeCloudPlaceholders,
             FullCheckUnlimited = FullCheckUnlimited,
             FullCheckThresholdMiB = FullCheckThresholdMiB,
-            QuickCheckSampleSizeMiB = QuickCheckSampleSizeMiB,
+            QuickCheckSegmentSizeMiB = QuickCheckSegmentSizeMiB,
+            QuickCheckSegmentCount = QuickCheckSegmentCount,
             DetectSuspectedCorruption = DetectSuspectedCorruption,
             ExcludePatterns = [.. ExcludePatterns],
             IoConcurrencyMode = IoConcurrencyMode,
@@ -229,7 +233,12 @@ public sealed class SettingsStore
         settings.CustomEnumerationConcurrency = Math.Clamp(settings.CustomEnumerationConcurrency, 1, 32);
         settings.CustomHashConcurrency = Math.Clamp(settings.CustomHashConcurrency, 1, 32);
         settings.FullCheckThresholdMiB = Math.Clamp(settings.FullCheckThresholdMiB, AppSettings.MinFullCheckThresholdMiB, AppSettings.MaxFullCheckThresholdMiB);
-        settings.QuickCheckSampleSizeMiB = Math.Clamp(settings.QuickCheckSampleSizeMiB, AppSettings.MinQuickCheckSampleSizeMiB, AppSettings.MaxQuickCheckSampleSizeMiB);
+        if (double.IsNaN(settings.QuickCheckSegmentSizeMiB) || double.IsInfinity(settings.QuickCheckSegmentSizeMiB))
+        {
+            settings.QuickCheckSegmentSizeMiB = 0.5;
+        }
+        settings.QuickCheckSegmentSizeMiB = Math.Clamp(settings.QuickCheckSegmentSizeMiB, AppSettings.MinQuickCheckSegmentSizeMiB, AppSettings.MaxQuickCheckSegmentSizeMiB);
+        settings.QuickCheckSegmentCount = Math.Clamp(settings.QuickCheckSegmentCount, AppSettings.MinQuickCheckSegmentCount, AppSettings.MaxQuickCheckSegmentCount);
         settings.DiskAnalysisCacheThresholdSeconds = Math.Clamp(settings.DiskAnalysisCacheThresholdSeconds, 0, 3600);
         if (string.IsNullOrWhiteSpace(settings.UiLanguage))
         {

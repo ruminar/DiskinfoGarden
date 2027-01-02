@@ -296,12 +296,28 @@ public sealed partial class SettingsViewModel : ObservableObject
     private int _fullCheckThresholdMiB;
 
     [ObservableProperty]
-    private int _quickCheckSampleSizeMiB;
+    [NotifyPropertyChangedFor(nameof(QuickCheckTotalReadSummaryText))]
+    private double _quickCheckSegmentSizeMiB;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(QuickCheckTotalReadSummaryText))]
+    private int _quickCheckSegmentCount;
 
     [ObservableProperty]
     private bool _detectSuspectedCorruption;
 
     public bool IsFiniteThresholdEnabled => !FullCheckUnlimited;
+
+    public string QuickCheckTotalReadSummaryText
+    {
+        get
+        {
+            double segSize = Math.Clamp(QuickCheckSegmentSizeMiB, AppSettings.MinQuickCheckSegmentSizeMiB, AppSettings.MaxQuickCheckSegmentSizeMiB);
+            int segCount = Math.Clamp(QuickCheckSegmentCount, AppSettings.MinQuickCheckSegmentCount, AppSettings.MaxQuickCheckSegmentCount);
+            double totalMiB = segSize * segCount;
+            return LocalizationService.Instance.Format("Settings.QuickCheckTotalReadFormat", totalMiB.ToString("0.##"));
+        }
+    }
 
     [ObservableProperty]
     private AppThemeMode _themeMode;
@@ -377,7 +393,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         _diskAnalysisCacheThresholdSeconds = workingCopy.DiskAnalysisCacheThresholdSeconds;
         _fullCheckUnlimited = workingCopy.FullCheckUnlimited;
         _fullCheckThresholdMiB = workingCopy.FullCheckThresholdMiB;
-        _quickCheckSampleSizeMiB = workingCopy.QuickCheckSampleSizeMiB;
+        _quickCheckSegmentSizeMiB = workingCopy.QuickCheckSegmentSizeMiB;
+        _quickCheckSegmentCount = workingCopy.QuickCheckSegmentCount;
         _detectSuspectedCorruption = workingCopy.DetectSuspectedCorruption;
         _themeMode = workingCopy.ThemeMode;
         _selectedLanguageCode = string.IsNullOrWhiteSpace(workingCopy.UiLanguage)
@@ -406,10 +423,14 @@ public sealed partial class SettingsViewModel : ObservableObject
             FullCheckThresholdMiB,
             AppSettings.MinFullCheckThresholdMiB,
             AppSettings.MaxFullCheckThresholdMiB);
-        _settings.QuickCheckSampleSizeMiB = Math.Clamp(
-            QuickCheckSampleSizeMiB,
-            AppSettings.MinQuickCheckSampleSizeMiB,
-            AppSettings.MaxQuickCheckSampleSizeMiB);
+        _settings.QuickCheckSegmentSizeMiB = Math.Clamp(
+            double.IsNaN(QuickCheckSegmentSizeMiB) || double.IsInfinity(QuickCheckSegmentSizeMiB) ? 0.5 : QuickCheckSegmentSizeMiB,
+            AppSettings.MinQuickCheckSegmentSizeMiB,
+            AppSettings.MaxQuickCheckSegmentSizeMiB);
+        _settings.QuickCheckSegmentCount = Math.Clamp(
+            QuickCheckSegmentCount,
+            AppSettings.MinQuickCheckSegmentCount,
+            AppSettings.MaxQuickCheckSegmentCount);
         _settings.DetectSuspectedCorruption = DetectSuspectedCorruption;
         _settings.ThemeMode = ThemeMode;
         _settings.UiLanguage = SelectedLanguageCode;
