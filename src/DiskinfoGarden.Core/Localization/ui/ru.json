@@ -239,6 +239,12 @@
   "Recycle.ConfirmMixed": "Удалить (вкл. безвозвратно)",
 
   "Settings.Title": "Настройки - DiskinfoGarden",
+  "Settings.Tab.General": "Общие",
+  "Settings.Tab.ScanCommon": "Общие сканирования",
+  "Settings.Tab.DiskAnalysis": "Анализ диска",
+  "Settings.Tab.DuplicateFinder": "Поиск дубликатов",
+  "Settings.ScanCommonHint": "* Параметры этой вкладки применяются как к анализу диска, так и к поиску дубликатов.",
+  "Settings.HistorySection": "История путей",
   "Settings.LanguageSection": "Язык интерфейса",
   "Settings.LanguageSystemOption": "Как в системе (System)",
   "Settings.ThemeSection": "Тема",

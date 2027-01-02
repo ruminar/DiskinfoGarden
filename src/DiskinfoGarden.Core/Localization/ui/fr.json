@@ -239,6 +239,12 @@
   "Recycle.ConfirmMixed": "Supprimer (incl. définitif)",
 
   "Settings.Title": "Paramètres - DiskinfoGarden",
+  "Settings.Tab.General": "Général",
+  "Settings.Tab.ScanCommon": "Analyse commune",
+  "Settings.Tab.DiskAnalysis": "Analyse disque",
+  "Settings.Tab.DuplicateFinder": "Doublons",
+  "Settings.ScanCommonHint": "* Les paramètres de cet onglet s'appliquent à l'analyse disque et à la recherche de doublons.",
+  "Settings.HistorySection": "Historique des chemins",
   "Settings.LanguageSection": "Langue d'affichage",
   "Settings.LanguageSystemOption": "Suivre la langue du système (System)",
   "Settings.ThemeSection": "Thème",

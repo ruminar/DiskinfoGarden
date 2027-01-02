@@ -239,6 +239,12 @@
   "Recycle.ConfirmMixed": "Excluir (incl. permanente)",
 
   "Settings.Title": "Configurações - DiskinfoGarden",
+  "Settings.Tab.General": "Geral",
+  "Settings.Tab.ScanCommon": "Análise comum",
+  "Settings.Tab.DiskAnalysis": "Análise de disco",
+  "Settings.Tab.DuplicateFinder": "Duplicados",
+  "Settings.ScanCommonHint": "* As configurações desta aba se aplicam tanto à Análise de disco quanto ao Localizador de duplicados.",
+  "Settings.HistorySection": "Histórico de caminhos",
   "Settings.LanguageSection": "Idioma de exibição",
   "Settings.LanguageSystemOption": "Seguir idioma do sistema (System)",
   "Settings.ThemeSection": "Tema",

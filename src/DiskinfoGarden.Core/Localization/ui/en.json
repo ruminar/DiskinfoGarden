@@ -239,6 +239,12 @@
   "Recycle.ConfirmMixed": "Delete (Includes Permanent)",
 
   "Settings.Title": "Settings - DiskinfoGarden",
+  "Settings.Tab.General": "General",
+  "Settings.Tab.ScanCommon": "Scan Common",
+  "Settings.Tab.DiskAnalysis": "Disk Analysis",
+  "Settings.Tab.DuplicateFinder": "Duplicate Finder",
+  "Settings.ScanCommonHint": "* Settings on this tab apply to both Disk Analysis and Duplicate Finder.",
+  "Settings.HistorySection": "Target Path History",
   "Settings.LanguageSection": "Display Language",
   "Settings.LanguageSystemOption": "Follow System Language (System)",
   "Settings.ThemeSection": "Theme",

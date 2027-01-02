@@ -239,6 +239,12 @@
   "Recycle.ConfirmMixed": "삭제 실행 (영구 삭제 포함)",
 
   "Settings.Title": "설정 - DiskinfoGarden",
+  "Settings.Tab.General": "일반",
+  "Settings.Tab.ScanCommon": "스캔 공통",
+  "Settings.Tab.DiskAnalysis": "디스크 분석",
+  "Settings.Tab.DuplicateFinder": "중복 파일 검색",
+  "Settings.ScanCommonHint": "* 이 탭의 설정은 '디스크 분석'과 '중복 파일 검색' 모두에 적용됩니다.",
+  "Settings.HistorySection": "대상 경로 기록",
   "Settings.LanguageSection": "표시 언어",
   "Settings.LanguageSystemOption": "시스템 언어 따르기 (System)",
   "Settings.ThemeSection": "테마",

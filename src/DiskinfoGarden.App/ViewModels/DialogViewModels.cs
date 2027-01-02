@@ -271,6 +271,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly Func<Task<string>> _onCheckUpdatesAsync;
 
     [ObservableProperty]
+    private int _selectedTabIndex;
+
+    [ObservableProperty]
     private string _excludePatternsText;
 
     [ObservableProperty]
@@ -331,7 +334,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         string currentVersionText,
         Action onClearRecentPaths,
         Action onClearScanCache,
-        Func<Task<string>> onCheckUpdatesAsync)
+        Func<Task<string>> onCheckUpdatesAsync,
+        int initialTabIndex = 0)
     {
         var loc = LocalizationService.Instance;
         _settings = workingCopy;
@@ -340,6 +344,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _onClearRecentPaths = onClearRecentPaths;
         _onClearScanCache = onClearScanCache;
         _onCheckUpdatesAsync = onCheckUpdatesAsync;
+        _selectedTabIndex = Math.Clamp(initialTabIndex, 0, 3);
 
         var langs = new List<LanguageOption>
         {

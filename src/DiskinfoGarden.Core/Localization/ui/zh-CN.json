@@ -239,6 +239,12 @@
   "Recycle.ConfirmMixed": "执行删除（含永久删除）",
 
   "Settings.Title": "设置 - DiskinfoGarden",
+  "Settings.Tab.General": "常规",
+  "Settings.Tab.ScanCommon": "扫描通用",
+  "Settings.Tab.DiskAnalysis": "磁盘分析",
+  "Settings.Tab.DuplicateFinder": "重复文件查找",
+  "Settings.ScanCommonHint": "* 此选项卡中的设置同时适用于“磁盘分析”和“重复文件查找”。",
+  "Settings.HistorySection": "目标路径历史",
   "Settings.LanguageSection": "显示语言",
   "Settings.LanguageSystemOption": "跟随系统语言 (System)",
   "Settings.ThemeSection": "外观主题",

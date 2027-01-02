@@ -98,7 +98,7 @@ public sealed partial class MainViewModel : ObservableObject
             getSettings: () => Settings,
             onStatusUpdated: UpdateStatus,
             onIssuesUpdated: UpdateIssues,
-            onOpenSettings: () => OpenSettingsDialogCommand.Execute(null));
+            onOpenSettings: () => OpenSettingsDialogAtTab(initialTabIndex: 3));
 
         DiskAnalysis = new DiskAnalysisViewModel(
             profileDetector,
@@ -268,7 +268,9 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void OpenSettingsDialog()
+    private void OpenSettingsDialog() => OpenSettingsDialogAtTab(initialTabIndex: 0);
+
+    private void OpenSettingsDialogAtTab(int initialTabIndex)
     {
         var copy = Settings.Clone();
         if (_dialogService.ShowSettingsDialog(
@@ -277,7 +279,8 @@ public sealed partial class MainViewModel : ObservableObject
             AppVersionText,
             () => copy.RecentPaths.Clear(),
             () => DiskAnalysis.ClearAllCaches(),
-            () => CheckForUpdatesAsync(automatic: false)))
+            () => CheckForUpdatesAsync(automatic: false),
+            initialTabIndex))
         {
             Settings = copy;
             LocalizationService.Instance.ApplyLanguage(copy.UiLanguage);

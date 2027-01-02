@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:DiskinfoGarden.App.Infrastructure"
         Title="{loc:Loc Settings.Title}"
-        Width="600"
-        Height="740"
-        MinWidth="540"
-        MinHeight="560"
+        Width="630"
+        Height="510"
+        MinWidth="560"
+        MinHeight="440"
         ResizeMode="CanResize"
         Background="{DynamicResource BgMainBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}"
@@ -18,115 +18,164 @@
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
-      <StackPanel>
-        <TextBlock Text="{loc:Loc Settings.LanguageSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
-        <ComboBox ItemsSource="{Binding LanguageOptions}"
-                  DisplayMemberPath="DisplayName"
-                  SelectedValuePath="Code"
-                  SelectedValue="{Binding SelectedLanguageCode}"
-                  Margin="0,0,0,14" />
+    <TabControl Grid.Row="0"
+                Style="{StaticResource SettingsTabControlStyle}"
+                SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
 
-        <TextBlock Text="{loc:Loc Settings.ThemeSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
-        <ComboBox ItemsSource="{Binding ThemeModes}"
-                  DisplayMemberPath="DisplayName"
-                  SelectedValuePath="Mode"
-                  SelectedValue="{Binding ThemeMode}"
-                  Margin="0,0,0,14" />
+      <!-- Tab 0: General (Language, Theme, Auto-Update, Logs) -->
+      <TabItem Header="{loc:Loc Settings.Tab.General}" Style="{StaticResource SettingsTabItemStyle}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <TextBlock Text="{loc:Loc Settings.LanguageSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
+            <ComboBox ItemsSource="{Binding LanguageOptions}"
+                      DisplayMemberPath="DisplayName"
+                      SelectedValuePath="Code"
+                      SelectedValue="{Binding SelectedLanguageCode}"
+                      Margin="0,0,0,16" />
 
-        <TextBlock Text="{loc:Loc Settings.ExcludePatternsSection}"
-                   FontWeight="SemiBold" Margin="0,0,0,6" />
-        <TextBox Text="{Binding ExcludePatternsText, UpdateSourceTrigger=PropertyChanged}"
-                 AcceptsReturn="True"
-                 VerticalScrollBarVisibility="Auto"
-                 Height="100"
-                 VerticalContentAlignment="Top"
-                 Margin="0,0,0,14" />
+            <TextBlock Text="{loc:Loc Settings.ThemeSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
+            <ComboBox ItemsSource="{Binding ThemeModes}"
+                      DisplayMemberPath="DisplayName"
+                      SelectedValuePath="Mode"
+                      SelectedValue="{Binding ThemeMode}"
+                      Margin="0,0,0,16" />
 
-        <TextBlock Text="{loc:Loc Settings.IoModeSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
-        <ComboBox ItemsSource="{Binding ConcurrencyModes}"
-                  SelectedValuePath="Key"
-                  DisplayMemberPath="Value"
-                  SelectedValue="{Binding IoConcurrencyMode}"
-                  Margin="0,0,0,10" />
+            <TextBlock Text="{loc:Loc Settings.UpdateSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
+            <CheckBox Content="{loc:Loc Settings.AutoUpdateCheck}"
+                      IsChecked="{Binding AutoCheckUpdatesOnStartup}"
+                      Margin="0,0,0,8" />
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,16" VerticalAlignment="Center">
+              <TextBlock Text="{loc:Loc Settings.CurrentVersionLabel}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding CurrentVersionText}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" />
+              <Button Content="{loc:Loc Settings.CheckUpdatesNow}"
+                      Style="{StaticResource SecondaryButtonStyle}"
+                      Command="{Binding CheckForUpdatesNowCommand}"
+                      IsEnabled="{Binding IsCheckingUpdates, Converter={StaticResource InvBool}}" />
+            </StackPanel>
 
-        <Grid IsEnabled="{Binding IsCustomMode}" Margin="0,0,0,14">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="80" />
-            <ColumnDefinition Width="24" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="80" />
-          </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="{loc:Loc Settings.EnumLimit}" VerticalAlignment="Center" Margin="0,0,8,0" />
-          <TextBox Grid.Column="1" Text="{Binding CustomEnumerationConcurrency, UpdateSourceTrigger=PropertyChanged}" />
-          <TextBlock Grid.Column="3" Text="{loc:Loc Settings.HashLimit}" VerticalAlignment="Center" Margin="0,0,8,0" />
-          <TextBox Grid.Column="4" Text="{Binding CustomHashConcurrency, UpdateSourceTrigger=PropertyChanged}" />
-        </Grid>
+            <TextBlock Text="{loc:Loc Settings.MaintenanceSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
+            <WrapPanel Orientation="Horizontal">
+              <Button Content="{loc:Loc Settings.OpenLogsFolder}"
+                      Style="{StaticResource SecondaryButtonStyle}"
+                      Command="{Binding OpenLogsFolderCommand}" />
+            </WrapPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
 
-        <TextBlock Text="{loc:Loc Settings.CacheSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
-        <StackPanel Orientation="Horizontal" Margin="0,0,0,14" VerticalAlignment="Center">
-          <TextBlock Text="{loc:Loc Settings.CacheThresholdLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
-          <TextBox Text="{Binding DiskAnalysisCacheThresholdSeconds, UpdateSourceTrigger=PropertyChanged}" Width="66" Margin="0,0,6,0" />
-          <TextBlock Text="{loc:Loc Settings.CacheThresholdUnit}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
-        </StackPanel>
+      <!-- Tab 1: Scan Common (Exclude Patterns, I/O Concurrency) -->
+      <TabItem Header="{loc:Loc Settings.Tab.ScanCommon}" Style="{StaticResource SettingsTabItemStyle}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <TextBlock Text="{loc:Loc Settings.ScanCommonHint}"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       FontSize="12"
+                       TextWrapping="Wrap"
+                       Margin="0,0,0,12" />
 
-        <TextBlock Text="{loc:Loc Settings.UnDupSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
-        <CheckBox Content="{loc:Loc Settings.FullCheckUnlimited}"
-                  IsChecked="{Binding FullCheckUnlimited}"
-                  Margin="0,0,0,4" />
-        <TextBlock Text="{loc:Loc Settings.FullCheckUnlimitedNote}"
-                   Visibility="{Binding FullCheckUnlimited, Converter={StaticResource BoolToVis}}"
-                   Foreground="{DynamicResource WarningTextBrush}"
-                   FontSize="11"
-                   TextWrapping="Wrap"
-                   Margin="22,0,0,6" />
-        <Grid IsEnabled="{Binding IsFiniteThresholdEnabled}" Margin="0,2,0,6">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="82" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="18" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="62" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="{loc:Loc Settings.FullCheckThresholdLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
-          <TextBox Grid.Column="1" Text="{Binding FullCheckThresholdMiB, UpdateSourceTrigger=PropertyChanged}" />
-          <TextBlock Grid.Column="2" Text="{loc:Loc Settings.MiBUnit}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="5,0,0,0" />
-          <TextBlock Grid.Column="4" Text="{loc:Loc Settings.QuickCheckSampleSizeLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
-          <TextBox Grid.Column="5" Text="{Binding QuickCheckSampleSizeMiB, UpdateSourceTrigger=PropertyChanged}" />
-          <TextBlock Grid.Column="6" Text="{loc:Loc Settings.MiBUnit}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="5,0,0,0" />
-        </Grid>
-        <CheckBox Content="{loc:Loc Settings.DetectSuspectedCorruption}"
-                  IsChecked="{Binding DetectSuspectedCorruption}"
-                  IsEnabled="{Binding IsFiniteThresholdEnabled}"
-                  Margin="0,0,0,14" />
+            <TextBlock Text="{loc:Loc Settings.ExcludePatternsSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
+            <TextBox Text="{Binding ExcludePatternsText, UpdateSourceTrigger=PropertyChanged}"
+                     AcceptsReturn="True"
+                     VerticalScrollBarVisibility="Auto"
+                     Height="135"
+                     VerticalContentAlignment="Top"
+                     Margin="0,0,0,16" />
 
-        <TextBlock Text="{loc:Loc Settings.UpdateSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
-        <CheckBox Content="{loc:Loc Settings.AutoUpdateCheck}"
-                  IsChecked="{Binding AutoCheckUpdatesOnStartup}"
-                  Margin="0,0,0,8" />
-        <StackPanel Orientation="Horizontal" Margin="0,0,0,14" VerticalAlignment="Center">
-          <TextBlock Text="{loc:Loc Settings.CurrentVersionLabel}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding CurrentVersionText}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" />
-          <Button Content="{loc:Loc Settings.CheckUpdatesNow}"
-                  Style="{StaticResource SecondaryButtonStyle}"
-                  Command="{Binding CheckForUpdatesNowCommand}"
-                  IsEnabled="{Binding IsCheckingUpdates, Converter={StaticResource InvBool}}" />
-        </StackPanel>
+            <TextBlock Text="{loc:Loc Settings.IoModeSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
+            <ComboBox ItemsSource="{Binding ConcurrencyModes}"
+                      SelectedValuePath="Key"
+                      DisplayMemberPath="Value"
+                      SelectedValue="{Binding IoConcurrencyMode}"
+                      Margin="0,0,0,10" />
 
-        <TextBlock Text="{loc:Loc Settings.MaintenanceSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
-        <WrapPanel Orientation="Horizontal">
-          <Button Content="{loc:Loc Settings.OpenLogsFolder}" Style="{StaticResource SecondaryButtonStyle}"
-                  Command="{Binding OpenLogsFolderCommand}" Margin="0,0,8,6" />
-          <Button Content="{loc:Loc Settings.ClearScanCache}" Style="{StaticResource SecondaryButtonStyle}"
-                  Command="{Binding ClearScanCacheCommand}" Margin="0,0,8,6" />
-          <Button Content="{loc:Loc Settings.ClearRecentPaths}" Style="{StaticResource SecondaryButtonStyle}"
-                  Command="{Binding ClearRecentPathsCommand}" Margin="0,0,0,6" />
-        </WrapPanel>
-      </StackPanel>
-    </ScrollViewer>
+            <Grid IsEnabled="{Binding IsCustomMode}">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="80" />
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="80" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Grid.Column="0" Text="{loc:Loc Settings.EnumLimit}" VerticalAlignment="Center" Margin="0,0,8,0" />
+              <TextBox Grid.Column="1" Text="{Binding CustomEnumerationConcurrency, UpdateSourceTrigger=PropertyChanged}" />
+              <TextBlock Grid.Column="3" Text="{loc:Loc Settings.HashLimit}" VerticalAlignment="Center" Margin="0,0,8,0" />
+              <TextBox Grid.Column="4" Text="{Binding CustomHashConcurrency, UpdateSourceTrigger=PropertyChanged}" />
+            </Grid>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- Tab 2: Disk Analysis (Result Cache, Recent Paths) -->
+      <TabItem Header="{loc:Loc Settings.Tab.DiskAnalysis}" Style="{StaticResource SettingsTabItemStyle}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <TextBlock Text="{loc:Loc Settings.CacheSection}" FontWeight="SemiBold" Margin="0,0,0,8" />
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,12" VerticalAlignment="Center">
+              <TextBlock Text="{loc:Loc Settings.CacheThresholdLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
+              <TextBox Text="{Binding DiskAnalysisCacheThresholdSeconds, UpdateSourceTrigger=PropertyChanged}" Width="66" Margin="0,0,6,0" />
+              <TextBlock Text="{loc:Loc Settings.CacheThresholdUnit}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+            </StackPanel>
+            <WrapPanel Orientation="Horizontal" Margin="0,0,0,20">
+              <Button Content="{loc:Loc Settings.ClearScanCache}"
+                      Style="{StaticResource SecondaryButtonStyle}"
+                      Command="{Binding ClearScanCacheCommand}" />
+            </WrapPanel>
+
+            <TextBlock Text="{loc:Loc Settings.HistorySection}" FontWeight="SemiBold" Margin="0,0,0,8" />
+            <WrapPanel Orientation="Horizontal">
+              <Button Content="{loc:Loc Settings.ClearRecentPaths}"
+                      Style="{StaticResource SecondaryButtonStyle}"
+                      Command="{Binding ClearRecentPathsCommand}" />
+            </WrapPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- Tab 3: Duplicate Finder (Full / Quick Check, Suspected Corruption) -->
+      <TabItem Header="{loc:Loc Settings.Tab.DuplicateFinder}" Style="{StaticResource SettingsTabItemStyle}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <TextBlock Text="{loc:Loc Settings.UnDupSection}" FontWeight="SemiBold" Margin="0,0,0,10" />
+
+            <CheckBox Content="{loc:Loc Settings.FullCheckUnlimited}"
+                      IsChecked="{Binding FullCheckUnlimited}"
+                      Margin="0,0,0,6" />
+            <TextBlock Text="{loc:Loc Settings.FullCheckUnlimitedNote}"
+                       Visibility="{Binding FullCheckUnlimited, Converter={StaticResource BoolToVis}}"
+                       Foreground="{DynamicResource WarningTextBrush}"
+                       FontSize="12"
+                       TextWrapping="Wrap"
+                       Margin="22,0,0,10" />
+
+            <Grid IsEnabled="{Binding IsFiniteThresholdEnabled}" Margin="0,4,0,12">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="10" />
+                <RowDefinition Height="Auto" />
+              </Grid.RowDefinitions>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="96" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+
+              <TextBlock Grid.Row="0" Grid.Column="0" Text="{loc:Loc Settings.FullCheckThresholdLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding FullCheckThresholdMiB, UpdateSourceTrigger=PropertyChanged}" />
+              <TextBlock Grid.Row="0" Grid.Column="2" Text="{loc:Loc Settings.MiBUnit}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="6,0,0,0" />
+
+              <TextBlock Grid.Row="2" Grid.Column="0" Text="{loc:Loc Settings.QuickCheckSampleSizeLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding QuickCheckSampleSizeMiB, UpdateSourceTrigger=PropertyChanged}" />
+              <TextBlock Grid.Row="2" Grid.Column="2" Text="{loc:Loc Settings.MiBUnit}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="6,0,0,0" />
+            </Grid>
+
+            <CheckBox Content="{loc:Loc Settings.DetectSuspectedCorruption}"
+                      IsChecked="{Binding DetectSuspectedCorruption}"
+                      IsEnabled="{Binding IsFiniteThresholdEnabled}" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+    </TabControl>
 
     <TextBlock Grid.Row="1" Text="{Binding StatusMessage}" Foreground="{DynamicResource AccentBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,8" />
 

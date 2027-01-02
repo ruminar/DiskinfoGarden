@@ -239,6 +239,12 @@
   "Recycle.ConfirmMixed": "Löschen (inkl. Endgültig)",
 
   "Settings.Title": "Einstellungen - DiskinfoGarden",
+  "Settings.Tab.General": "Allgemein",
+  "Settings.Tab.ScanCommon": "Scan allgemein",
+  "Settings.Tab.DiskAnalysis": "Speicheranalyse",
+  "Settings.Tab.DuplicateFinder": "Duplikatsuche",
+  "Settings.ScanCommonHint": "* Einstellungen in diesem Tab gelten sowohl für die Speicheranalyse als auch für die Duplikatsuche.",
+  "Settings.HistorySection": "Zielpfadverlauf",
   "Settings.LanguageSection": "Anzeigesprache",
   "Settings.LanguageSystemOption": "Systemsprache folgen (System)",
   "Settings.ThemeSection": "Design",

@@ -239,6 +239,12 @@
   "Recycle.ConfirmMixed": "削除を実行（完全削除を含む）",
 
   "Settings.Title": "設定 - DiskinfoGarden",
+  "Settings.Tab.General": "全般",
+  "Settings.Tab.ScanCommon": "スキャン共通",
+  "Settings.Tab.DiskAnalysis": "ディスク分析",
+  "Settings.Tab.DuplicateFinder": "重複ファイル検出",
+  "Settings.ScanCommonHint": "※ このタブの設定は「ディスク分析」と「重複ファイル検出」の両方に適用されます。",
+  "Settings.HistorySection": "ターゲット候補の履歴",
   "Settings.LanguageSection": "表示言語",
   "Settings.LanguageSystemOption": "システム言語に合わせる (System)",
   "Settings.ThemeSection": "外観テーマ",

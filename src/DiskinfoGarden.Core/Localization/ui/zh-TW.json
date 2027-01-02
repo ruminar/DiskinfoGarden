@@ -239,6 +239,12 @@
   "Recycle.ConfirmMixed": "執行刪除（含永久刪除）",
 
   "Settings.Title": "設定 - DiskinfoGarden",
+  "Settings.Tab.General": "一般",
+  "Settings.Tab.ScanCommon": "掃描共用",
+  "Settings.Tab.DiskAnalysis": "磁碟分析",
+  "Settings.Tab.DuplicateFinder": "重複檔案偵測",
+  "Settings.ScanCommonHint": "* 此分頁的設定同時套用於「磁碟分析」與「重複檔案偵測」。",
+  "Settings.HistorySection": "目標路徑歷史記錄",
   "Settings.LanguageSection": "顯示語言",
   "Settings.LanguageSystemOption": "跟隨系統語言 (System)",
   "Settings.ThemeSection": "外觀主題",
