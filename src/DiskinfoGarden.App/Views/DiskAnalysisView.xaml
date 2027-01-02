@@ -345,7 +345,14 @@
         </DockPanel>
       </Border>
 
-      <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeWE" />
+      <GridSplitter Grid.Column="1"
+                    Width="6"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Stretch"
+                    ResizeDirection="Columns"
+                    ResizeBehavior="PreviousAndNext"
+                    Background="Transparent"
+                    Cursor="SizeWE" />
 
       <!-- Right Pane: Direct Subfolders & Files -->
       <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}" Padding="0">

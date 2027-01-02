@@ -179,15 +179,20 @@
       <Border x:Name="GroupsPane" Grid.Row="0" Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="0">
         <DockPanel>
           <Border DockPanel.Dock="Top" Background="{DynamicResource BgSubtleBrush}" Padding="10,4" BorderBrush="{DynamicResource BorderBrushLight}" BorderThickness="0,0,0,1">
-            <DockPanel LastChildFill="False">
-              <TextBlock DockPanel.Dock="Left" Text="{loc:Loc Dup.GroupsHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+            <DockPanel LastChildFill="True">
               <Button DockPanel.Dock="Right"
                       Content="{loc:Loc Dup.Action.FullCheckSelectedGroup}"
                       ToolTip="{loc:Loc Dup.Action.FullCheckSelectedGroupTooltip}"
                       Style="{StaticResource SecondaryButtonStyle}"
                       Padding="8,2"
                       FontSize="11"
+                      Margin="8,0,0,0"
                       Command="{Binding RunFullCheckOnSelectedGroupCommand}" />
+              <TextBlock Text="{loc:Loc Dup.GroupsHeader}"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource TextSecondaryBrush}"
+                         VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis" />
             </DockPanel>
           </Border>
           <DataGrid ItemsSource="{Binding Groups}"
@@ -209,16 +214,34 @@
         </DockPanel>
       </Border>
 
-      <GridSplitter x:Name="VerticalSplitter" Grid.Row="1" Grid.Column="0" Height="6" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeNS" />
-      <GridSplitter x:Name="HorizontalSplitter" Grid.Row="0" Grid.Column="1" Width="6" VerticalAlignment="Stretch" Background="Transparent" Cursor="SizeWE" Visibility="Collapsed" />
+      <GridSplitter x:Name="VerticalSplitter"
+                    Grid.Row="1"
+                    Grid.Column="0"
+                    Height="6"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Center"
+                    ResizeDirection="Rows"
+                    ResizeBehavior="PreviousAndNext"
+                    Background="Transparent"
+                    Cursor="SizeNS" />
+      <GridSplitter x:Name="HorizontalSplitter"
+                    Grid.Row="0"
+                    Grid.Column="1"
+                    Width="6"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Stretch"
+                    ResizeDirection="Columns"
+                    ResizeBehavior="PreviousAndNext"
+                    Background="Transparent"
+                    Cursor="SizeWE"
+                    Visibility="Collapsed" />
 
       <!-- Selected Group Detail Pane -->
       <Border x:Name="FilesPane" Grid.Row="2" Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="0">
         <DockPanel>
           <Border DockPanel.Dock="Top" Background="{DynamicResource BgSubtleBrush}" Padding="10,4" BorderBrush="{DynamicResource BorderBrushLight}" BorderThickness="0,0,0,1">
-            <DockPanel LastChildFill="False">
-              <TextBlock DockPanel.Dock="Left" Text="{loc:Loc Dup.FilesHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <DockPanel LastChildFill="True">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
                 <Button Content="{loc:Loc Dup.Action.CheckSelectedZip}"
                         Style="{StaticResource SecondaryButtonStyle}"
                         Padding="8,2"
@@ -231,6 +254,11 @@
                         FontSize="11"
                         Command="{Binding CheckGroupZipsIntegrityCommand}" />
               </StackPanel>
+              <TextBlock Text="{loc:Loc Dup.FilesHeader}"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource TextSecondaryBrush}"
+                         VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis" />
             </DockPanel>
           </Border>
           <DataGrid ItemsSource="{Binding SelectedGroup.Files}"
