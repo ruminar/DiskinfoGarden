@@ -180,22 +180,30 @@
         <DockPanel>
           <Border DockPanel.Dock="Top" Background="{DynamicResource BgSubtleBrush}" Padding="10,4" BorderBrush="{DynamicResource BorderBrushLight}" BorderThickness="0,0,0,1">
             <DockPanel LastChildFill="True">
-              <Button DockPanel.Dock="Right"
-                      Content="{loc:Loc Dup.Action.FullCheckSelectedGroup}"
-                      ToolTip="{loc:Loc Dup.Action.FullCheckSelectedGroupTooltip}"
-                      Style="{StaticResource SecondaryButtonStyle}"
-                      Padding="8,2"
-                      FontSize="11"
-                      Margin="8,0,0,0"
-                      Command="{Binding RunFullCheckOnSelectedGroupCommand}" />
-              <TextBlock Text="{loc:Loc Dup.GroupsHeader}"
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                <ToggleButton Content="{loc:Loc Dup.GroupStatus.Exact}"
+                              IsChecked="{Binding FilterShowExactMatch, Mode=TwoWay}"
+                              Style="{StaticResource TogglePillButtonStyle}"
+                              ToolTip="{loc:Loc Dup.Filter.ExactTooltip}"
+                              Margin="0,0,4,0" />
+                <ToggleButton Content="{loc:Loc Dup.GroupStatus.Probable}"
+                              IsChecked="{Binding FilterShowProbableMatch, Mode=TwoWay}"
+                              Style="{StaticResource TogglePillButtonStyle}"
+                              ToolTip="{loc:Loc Dup.Filter.ProbableTooltip}"
+                              Margin="0,0,4,0" />
+                <ToggleButton Content="{loc:Loc Dup.GroupStatus.Candidate}"
+                              IsChecked="{Binding FilterShowCandidateOnly, Mode=TwoWay}"
+                              Style="{StaticResource TogglePillButtonStyle}"
+                              ToolTip="{loc:Loc Dup.Filter.CandidateTooltip}" />
+              </StackPanel>
+              <TextBlock Text="{Binding GroupsHeaderText}"
                          FontWeight="SemiBold"
                          Foreground="{DynamicResource TextSecondaryBrush}"
                          VerticalAlignment="Center"
                          TextTrimming="CharacterEllipsis" />
             </DockPanel>
           </Border>
-          <DataGrid ItemsSource="{Binding Groups}"
+          <DataGrid ItemsSource="{Binding FilteredGroups}"
                     SelectedItem="{Binding SelectedGroup}"
                     IsReadOnly="True"
                     BorderThickness="0">
@@ -242,6 +250,13 @@
           <Border DockPanel.Dock="Top" Background="{DynamicResource BgSubtleBrush}" Padding="10,4" BorderBrush="{DynamicResource BorderBrushLight}" BorderThickness="0,0,0,1">
             <DockPanel LastChildFill="True">
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                <Button Content="{loc:Loc Dup.Action.FullCheckSelectedGroup}"
+                        ToolTip="{loc:Loc Dup.Action.FullCheckSelectedGroupTooltip}"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Padding="8,2"
+                        FontSize="11"
+                        Margin="0,0,6,0"
+                        Command="{Binding RunFullCheckOnSelectedGroupCommand}" />
                 <Button Content="{loc:Loc Dup.Action.CheckSelectedZip}"
                         Style="{StaticResource SecondaryButtonStyle}"
                         Padding="8,2"

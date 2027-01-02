@@ -287,6 +287,81 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
     public ObservableCollection<DuplicateGroupRowViewModel> Groups { get; } = [];
 
     [ObservableProperty]
+    private IReadOnlyList<DuplicateGroupRowViewModel> _filteredGroups = [];
+
+    private bool _filterShowExactMatch = true;
+    public bool FilterShowExactMatch
+    {
+        get => _filterShowExactMatch;
+        set
+        {
+            if (_filterShowExactMatch == value)
+            {
+                return;
+            }
+
+            if (!value && !_filterShowProbableMatch && !_filterShowCandidateOnly)
+            {
+                ReassertToggleProperty(nameof(FilterShowExactMatch));
+                return;
+            }
+
+            _filterShowExactMatch = value;
+            OnPropertyChanged(nameof(FilterShowExactMatch));
+            ApplyGroupFilter();
+        }
+    }
+
+    private bool _filterShowProbableMatch = true;
+    public bool FilterShowProbableMatch
+    {
+        get => _filterShowProbableMatch;
+        set
+        {
+            if (_filterShowProbableMatch == value)
+            {
+                return;
+            }
+
+            if (!value && !_filterShowExactMatch && !_filterShowCandidateOnly)
+            {
+                ReassertToggleProperty(nameof(FilterShowProbableMatch));
+                return;
+            }
+
+            _filterShowProbableMatch = value;
+            OnPropertyChanged(nameof(FilterShowProbableMatch));
+            ApplyGroupFilter();
+        }
+    }
+
+    private bool _filterShowCandidateOnly = true;
+    public bool FilterShowCandidateOnly
+    {
+        get => _filterShowCandidateOnly;
+        set
+        {
+            if (_filterShowCandidateOnly == value)
+            {
+                return;
+            }
+
+            if (!value && !_filterShowExactMatch && !_filterShowProbableMatch)
+            {
+                ReassertToggleProperty(nameof(FilterShowCandidateOnly));
+                return;
+            }
+
+            _filterShowCandidateOnly = value;
+            OnPropertyChanged(nameof(FilterShowCandidateOnly));
+            ApplyGroupFilter();
+        }
+    }
+
+    [ObservableProperty]
+    private string _groupsHeaderText = string.Empty;
+
+    [ObservableProperty]
     private string _newFolderInput = string.Empty;
 
     [ObservableProperty]
@@ -385,12 +460,14 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
 
         RefreshSettingsSummary();
         UpdateSummaryReclaimableLabel();
+        UpdateGroupsHeaderText();
         UpdateCheckedSummary();
 
         LocalizationService.Instance.LanguageChanged += (_, _) =>
         {
             RefreshSettingsSummary();
             UpdateSummaryReclaimableLabel();
+            UpdateGroupsHeaderText();
             UpdateCheckedSummary();
             foreach (var g in Groups)
             {
@@ -585,6 +662,8 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         HasResult = false;
         GuardNoticeText = string.Empty;
         Groups.Clear();
+        FilteredGroups = [];
+        UpdateGroupsHeaderText();
         SelectedGroup = null;
         UpdateCheckedSummary();
 
@@ -786,7 +865,8 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
             DuplicateDetectionPipeline.SortDuplicateGroups(updatedModels);
             RebuildGroupsAndResult(updatedModels, preservedSelections);
 
-            SelectedGroup = Groups.FirstOrDefault(g => newExactGroupIds.Contains(g.GroupId)) ?? Groups.FirstOrDefault();
+            SelectedGroup = FilteredGroups.FirstOrDefault(g => newExactGroupIds.Contains(g.GroupId))
+                ?? FilteredGroups.FirstOrDefault();
 
             _onStatusUpdated(new ScanProgress(
                 loc.Get("Main.Status.Completed"),
@@ -1212,7 +1292,8 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
 
             DuplicateDetectionPipeline.SortDuplicateGroups(updatedModels);
             RebuildGroupsAndResult(updatedModels, preservedSelections);
-            SelectedGroup = Groups.FirstOrDefault(g => g.GroupId == previousSelectedGroupId) ?? Groups.FirstOrDefault();
+            SelectedGroup = FilteredGroups.FirstOrDefault(g => g.GroupId == previousSelectedGroupId)
+                ?? FilteredGroups.FirstOrDefault();
         }
 
         var loc = LocalizationService.Instance;
@@ -1324,6 +1405,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
 
         UpdateSummaryCountersFromCurrentGroups();
         UpdateSummaryReclaimableLabel();
+        ApplyGroupFilter();
         UpdateCheckedSummary();
     }
 
@@ -1345,8 +1427,66 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
             ? LocalizationService.Instance.Format("Dup.Summary.CloudSkippedFormat", result.SkippedCloudPlaceholderCount.ToString("N0"))
             : string.Empty;
 
-        SelectedGroup = Groups.FirstOrDefault();
+        ApplyGroupFilter();
+        SelectedGroup = FilteredGroups.FirstOrDefault();
         UpdateCheckedSummary();
+    }
+
+    private void ReassertToggleProperty(string propertyName)
+    {
+        OnPropertyChanged(propertyName);
+        var syncContext = SynchronizationContext.Current;
+        if (syncContext is not null)
+        {
+            syncContext.Post(_ => OnPropertyChanged(propertyName), null);
+        }
+    }
+
+    private bool MatchesGroupFilter(DuplicateGroupRowViewModel groupVm)
+    {
+        if (!groupVm.IsQuickCheck)
+        {
+            return _filterShowExactMatch;
+        }
+
+        return groupVm.Group.HasProbableMatches
+            ? _filterShowProbableMatch
+            : _filterShowCandidateOnly;
+    }
+
+    private void ApplyGroupFilter()
+    {
+        if (_filterShowExactMatch && _filterShowProbableMatch && _filterShowCandidateOnly)
+        {
+            FilteredGroups = Groups.ToList();
+        }
+        else
+        {
+            FilteredGroups = Groups.Where(MatchesGroupFilter).ToList();
+        }
+
+        UpdateGroupsHeaderText();
+
+        if (SelectedGroup is not null && !FilteredGroups.Contains(SelectedGroup))
+        {
+            SelectedGroup = FilteredGroups.FirstOrDefault();
+        }
+    }
+
+    private void UpdateGroupsHeaderText()
+    {
+        var loc = LocalizationService.Instance;
+        if (Groups.Count > 0 && FilteredGroups.Count != Groups.Count)
+        {
+            GroupsHeaderText = loc.Format(
+                "Dup.GroupsHeaderFilteredFormat",
+                FilteredGroups.Count.ToString("N0"),
+                Groups.Count.ToString("N0"));
+        }
+        else
+        {
+            GroupsHeaderText = loc.Get("Dup.GroupsHeader");
+        }
     }
 
     private void UpdateSummaryCountersFromCurrentGroups()
