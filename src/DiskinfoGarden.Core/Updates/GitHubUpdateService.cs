@@ -162,9 +162,11 @@ public sealed partial class GitHubUpdateService : IDisposable
         }
 
         var assets = assetsProp.EnumerateArray().ToArray();
-        var preferredName = $"DiskinfoGarden-v{versionStr}-{_runtimeId}-portable.zip";
+        var preferredName = $"DiskinfoGarden-{versionStr}-{_runtimeId}-portable.zip";
+        var legacyPrefixedName = $"DiskinfoGarden-v{versionStr}-{_runtimeId}-portable.zip";
 
-        JsonElement? zipAsset = FindAssetByName(assets, preferredName);
+        JsonElement? zipAsset = FindAssetByName(assets, preferredName)
+            ?? FindAssetByName(assets, legacyPrefixedName);
         if (zipAsset is null)
         {
             // Fallback: any matching runtime portable zip

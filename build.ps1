@@ -12,7 +12,7 @@
 .EXAMPLE
     .\build.ps1
     Builds Release, runs all tests, publishes a self-contained single-file win-x64 portable edition,
-    and outputs dist\DiskinfoGarden-v0.1.0-win-x64-portable.zip (+ .sha256).
+    and outputs dist\DiskinfoGarden-0.1.0-win-x64-portable.zip (+ .sha256).
 
 .EXAMPLE
     .\build.ps1 -FrameworkDependent
@@ -92,7 +92,7 @@ $resolvedVersion = Resolve-Version -OverrideVersion $Version -DirectoryBuildProp
 $isSelfContained = -not $FrameworkDependent.IsPresent
 $isSingleFile = -not $NoSingleFile.IsPresent
 $flavorSuffix = if ($isSelfContained) { 'portable' } else { 'portable-fxdependent' }
-$packageName = "DiskinfoGarden-v$resolvedVersion-$Runtime-$flavorSuffix"
+$packageName = "DiskinfoGarden-$resolvedVersion-$Runtime-$flavorSuffix"
 $stageDir = Join-Path $distDir $packageName
 $zipPath = Join-Path $distDir "$packageName.zip"
 $shaPath = "$zipPath.sha256"
@@ -200,7 +200,7 @@ else {
 }
 
 $readmeLines = @(
-    "DiskinfoGarden v$resolvedVersion ($Runtime)"
+    "DiskinfoGarden $resolvedVersion ($Runtime)"
     '========================================'
     ''
     "Package Type : $flavorSuffix"
