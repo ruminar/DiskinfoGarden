@@ -297,7 +297,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(QuickCheckTotalReadSummaryText))]
-    private double _quickCheckSegmentSizeMiB;
+    private int _quickCheckSegmentSizeKiB;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(QuickCheckTotalReadSummaryText))]
@@ -312,9 +312,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         get
         {
-            double segSize = Math.Clamp(QuickCheckSegmentSizeMiB, AppSettings.MinQuickCheckSegmentSizeMiB, AppSettings.MaxQuickCheckSegmentSizeMiB);
+            int segKiB = Math.Clamp(QuickCheckSegmentSizeKiB, AppSettings.MinQuickCheckSegmentSizeKiB, AppSettings.MaxQuickCheckSegmentSizeKiB);
             int segCount = Math.Clamp(QuickCheckSegmentCount, AppSettings.MinQuickCheckSegmentCount, AppSettings.MaxQuickCheckSegmentCount);
-            double totalMiB = segSize * segCount;
+            double totalMiB = (segKiB * (double)segCount) / 1024.0;
             return LocalizationService.Instance.Format("Settings.QuickCheckTotalReadFormat", totalMiB.ToString("0.##"));
         }
     }
@@ -393,7 +393,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _diskAnalysisCacheThresholdSeconds = workingCopy.DiskAnalysisCacheThresholdSeconds;
         _fullCheckUnlimited = workingCopy.FullCheckUnlimited;
         _fullCheckThresholdMiB = workingCopy.FullCheckThresholdMiB;
-        _quickCheckSegmentSizeMiB = workingCopy.QuickCheckSegmentSizeMiB;
+        _quickCheckSegmentSizeKiB = workingCopy.QuickCheckSegmentSizeKiB;
         _quickCheckSegmentCount = workingCopy.QuickCheckSegmentCount;
         _detectSuspectedCorruption = workingCopy.DetectSuspectedCorruption;
         _themeMode = workingCopy.ThemeMode;
@@ -423,10 +423,10 @@ public sealed partial class SettingsViewModel : ObservableObject
             FullCheckThresholdMiB,
             AppSettings.MinFullCheckThresholdMiB,
             AppSettings.MaxFullCheckThresholdMiB);
-        _settings.QuickCheckSegmentSizeMiB = Math.Clamp(
-            double.IsNaN(QuickCheckSegmentSizeMiB) || double.IsInfinity(QuickCheckSegmentSizeMiB) ? 0.5 : QuickCheckSegmentSizeMiB,
-            AppSettings.MinQuickCheckSegmentSizeMiB,
-            AppSettings.MaxQuickCheckSegmentSizeMiB);
+        _settings.QuickCheckSegmentSizeKiB = Math.Clamp(
+            QuickCheckSegmentSizeKiB,
+            AppSettings.MinQuickCheckSegmentSizeKiB,
+            AppSettings.MaxQuickCheckSegmentSizeKiB);
         _settings.QuickCheckSegmentCount = Math.Clamp(
             QuickCheckSegmentCount,
             AppSettings.MinQuickCheckSegmentCount,

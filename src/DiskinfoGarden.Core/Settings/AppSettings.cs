@@ -27,8 +27,8 @@ public sealed class AppSettings
 {
     public const int MinFullCheckThresholdMiB = 0;
     public const int MaxFullCheckThresholdMiB = 102_400;
-    public const double MinQuickCheckSegmentSizeMiB = 0.0625; // 64 KiB
-    public const double MaxQuickCheckSegmentSizeMiB = 64.0;
+    public const int MinQuickCheckSegmentSizeKiB = 64;
+    public const int MaxQuickCheckSegmentSizeKiB = 65_536; // 64 MiB
     public const int MinQuickCheckSegmentCount = 2;
     public const int MaxQuickCheckSegmentCount = 64;
 
@@ -37,7 +37,7 @@ public sealed class AppSettings
     public bool ExcludeCloudPlaceholders { get; set; } = true;
     public bool FullCheckUnlimited { get; set; } = false;
     public int FullCheckThresholdMiB { get; set; } = 100;
-    public double QuickCheckSegmentSizeMiB { get; set; } = 0.5;
+    public int QuickCheckSegmentSizeKiB { get; set; } = 512;
     public int QuickCheckSegmentCount { get; set; } = 10;
     public bool DetectSuspectedCorruption { get; set; } = true;
     public List<string> ExcludePatterns { get; set; } =
@@ -102,7 +102,7 @@ public sealed class AppSettings
             ExcludeCloudPlaceholders = ExcludeCloudPlaceholders,
             FullCheckUnlimited = FullCheckUnlimited,
             FullCheckThresholdMiB = FullCheckThresholdMiB,
-            QuickCheckSegmentSizeMiB = QuickCheckSegmentSizeMiB,
+            QuickCheckSegmentSizeKiB = QuickCheckSegmentSizeKiB,
             QuickCheckSegmentCount = QuickCheckSegmentCount,
             DetectSuspectedCorruption = DetectSuspectedCorruption,
             ExcludePatterns = [.. ExcludePatterns],
@@ -233,11 +233,7 @@ public sealed class SettingsStore
         settings.CustomEnumerationConcurrency = Math.Clamp(settings.CustomEnumerationConcurrency, 1, 32);
         settings.CustomHashConcurrency = Math.Clamp(settings.CustomHashConcurrency, 1, 32);
         settings.FullCheckThresholdMiB = Math.Clamp(settings.FullCheckThresholdMiB, AppSettings.MinFullCheckThresholdMiB, AppSettings.MaxFullCheckThresholdMiB);
-        if (double.IsNaN(settings.QuickCheckSegmentSizeMiB) || double.IsInfinity(settings.QuickCheckSegmentSizeMiB))
-        {
-            settings.QuickCheckSegmentSizeMiB = 0.5;
-        }
-        settings.QuickCheckSegmentSizeMiB = Math.Clamp(settings.QuickCheckSegmentSizeMiB, AppSettings.MinQuickCheckSegmentSizeMiB, AppSettings.MaxQuickCheckSegmentSizeMiB);
+        settings.QuickCheckSegmentSizeKiB = Math.Clamp(settings.QuickCheckSegmentSizeKiB, AppSettings.MinQuickCheckSegmentSizeKiB, AppSettings.MaxQuickCheckSegmentSizeKiB);
         settings.QuickCheckSegmentCount = Math.Clamp(settings.QuickCheckSegmentCount, AppSettings.MinQuickCheckSegmentCount, AppSettings.MaxQuickCheckSegmentCount);
         settings.DiskAnalysisCacheThresholdSeconds = Math.Clamp(settings.DiskAnalysisCacheThresholdSeconds, 0, 3600);
         if (string.IsNullOrWhiteSpace(settings.UiLanguage))

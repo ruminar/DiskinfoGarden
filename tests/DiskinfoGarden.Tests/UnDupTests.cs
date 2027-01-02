@@ -700,7 +700,7 @@ public sealed class UnDupTests : IDisposable
         {
             FullCheckUnlimited = true,
             FullCheckThresholdMiB = 512,
-            QuickCheckSegmentSizeMiB = 0.5,
+            QuickCheckSegmentSizeKiB = 512,
             QuickCheckSegmentCount = 12,
             DetectSuspectedCorruption = false,
             DuplicateTargetFolders =
@@ -716,7 +716,7 @@ public sealed class UnDupTests : IDisposable
         Assert.False(recovered);
         Assert.True(loaded.FullCheckUnlimited);
         Assert.Equal(512, loaded.FullCheckThresholdMiB);
-        Assert.Equal(0.5, loaded.QuickCheckSegmentSizeMiB);
+        Assert.Equal(512, loaded.QuickCheckSegmentSizeKiB);
         Assert.Equal(12, loaded.QuickCheckSegmentCount);
         Assert.False(loaded.DetectSuspectedCorruption);
         Assert.Equal(2, loaded.DuplicateTargetFolders.Count);
@@ -729,12 +729,12 @@ public sealed class UnDupTests : IDisposable
         var outOfRange = new AppSettings
         {
             FullCheckThresholdMiB = 999_999,
-            QuickCheckSegmentSizeMiB = 0.001,
+            QuickCheckSegmentSizeKiB = 8,
             QuickCheckSegmentCount = 1
         };
         store.Save(outOfRange);
         Assert.Equal(AppSettings.MaxFullCheckThresholdMiB, outOfRange.FullCheckThresholdMiB);
-        Assert.Equal(AppSettings.MinQuickCheckSegmentSizeMiB, outOfRange.QuickCheckSegmentSizeMiB);
+        Assert.Equal(AppSettings.MinQuickCheckSegmentSizeKiB, outOfRange.QuickCheckSegmentSizeKiB);
         Assert.Equal(AppSettings.MinQuickCheckSegmentCount, outOfRange.QuickCheckSegmentCount);
     }
 

@@ -516,7 +516,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
             : loc.Format(
                 "Dup.UnDupSummary.ThresholdFormat",
                 s.FullCheckThresholdMiB.ToString("N0"),
-                s.QuickCheckSegmentSizeMiB.ToString("0.##"),
+                s.QuickCheckSegmentSizeKiB.ToString("N0"),
                 s.QuickCheckSegmentCount.ToString("N0"));
     }
 
@@ -702,7 +702,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
 
         // Snapshot UnDup settings at scan start
         _lastDetectSuspectedCorruption = settings.DetectSuspectedCorruption;
-        long segmentBytes = Math.Max(4096L, (long)Math.Round(settings.QuickCheckSegmentSizeMiB * DuplicateDetectionOptions.BytesPerMiB));
+        long segmentBytes = settings.QuickCheckSegmentSizeKiB * 1024L;
         var options = new DuplicateDetectionOptions
         {
             MinFileSizeBytes = minBytes,

@@ -166,8 +166,8 @@
               <TextBlock Grid.Row="0" Grid.Column="2" Text="{loc:Loc Settings.MiBUnit}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="6,0,0,0" />
 
               <TextBlock Grid.Row="2" Grid.Column="0" Text="{loc:Loc Settings.QuickCheckSegmentSizeLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
-              <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding QuickCheckSegmentSizeMiB, UpdateSourceTrigger=PropertyChanged}" />
-              <TextBlock Grid.Row="2" Grid.Column="2" Text="{loc:Loc Settings.MiBUnit}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="6,0,0,0" />
+              <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding QuickCheckSegmentSizeKiB, UpdateSourceTrigger=PropertyChanged}" />
+              <TextBlock Grid.Row="2" Grid.Column="2" Text="{loc:Loc Settings.KiBUnit}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="6,0,0,0" />
 
               <TextBlock Grid.Row="4" Grid.Column="0" Text="{loc:Loc Settings.QuickCheckSegmentCountLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
               <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding QuickCheckSegmentCount, UpdateSourceTrigger=PropertyChanged}" />

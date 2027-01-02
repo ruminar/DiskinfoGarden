@@ -65,7 +65,8 @@
                     BorderBrush="{DynamicResource BorderBrushLight}"
                     BorderThickness="1"
                     CornerRadius="6"
-                    Padding="16">
+                    Padding="16"
+                    TextElement.Foreground="{DynamicResource TextPrimaryBrush}">
               <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
             </Border>
           </Grid>
@@ -79,7 +80,8 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Padding" Value="14,7" />
-    <Setter Property="Margin" Value="0,0,4,0" />
+    <Setter Property="Margin" Value="0" />
+    <Setter Property="SnapsToDevicePixels" Value="True" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="Template">
       <Setter.Value>
@@ -89,18 +91,24 @@
                   BorderBrush="Transparent"
                   BorderThickness="1"
                   CornerRadius="5"
-                  Padding="{TemplateBinding Padding}">
-            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  Margin="0,0,6,0"
+                  Padding="{TemplateBinding Padding}"
+                  SnapsToDevicePixels="True">
+            <ContentPresenter x:Name="HeaderPresenter"
+                              ContentSource="Header"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              TextElement.Foreground="{TemplateBinding Foreground}" />
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgHoverBrush}" />
-              <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+              <Setter TargetName="HeaderPresenter" Property="TextElement.Foreground" Value="{DynamicResource TextPrimaryBrush}" />
             </Trigger>
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
               <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-              <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+              <Setter TargetName="HeaderPresenter" Property="TextElement.Foreground" Value="{DynamicResource AccentBrush}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
