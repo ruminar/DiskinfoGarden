@@ -3,6 +3,7 @@ using DiskinfoGarden.App.ViewModels;
 using DiskinfoGarden.App.Views;
 using DiskinfoGarden.Core.Localization;
 using DiskinfoGarden.Core.Models;
+using DiskinfoGarden.Core.Operations;
 using DiskinfoGarden.Core.Settings;
 using DiskinfoGarden.Core.Updates;
 using Microsoft.Win32;
@@ -34,7 +35,12 @@ public interface IDialogService
     string? BrowseFolder(string? initialDirectory = null, string? title = null);
     string? SaveCsvFile(string defaultFileName);
     void ShowIssuesDialog(IReadOnlyList<ScanIssue> issues);
-    bool ShowRecycleConfirmDialog(IReadOnlyList<RecycleConfirmItem> items, IReadOnlyList<string> excludedNetworkPaths);
+    bool ShowRecycleConfirmDialog(
+        IReadOnlyList<RecycleConfirmItem> items,
+        IReadOnlyList<string> excludedNetworkPaths,
+        DeletionSafetyReport? safetyReport = null,
+        bool isPermanentDeleteOnly = false);
+    bool ShowConfirm(string title, string message, bool isWarning = false);
     bool ShowSettingsDialog(
         AppSettings workingCopy,
         string logsDirectoryPath,
@@ -95,9 +101,13 @@ public sealed class DialogService : IDialogService
         window.ShowDialog();
     }
 
-    public bool ShowRecycleConfirmDialog(IReadOnlyList<RecycleConfirmItem> items, IReadOnlyList<string> excludedNetworkPaths)
+    public bool ShowRecycleConfirmDialog(
+        IReadOnlyList<RecycleConfirmItem> items,
+        IReadOnlyList<string> excludedNetworkPaths,
+        DeletionSafetyReport? safetyReport = null,
+        bool isPermanentDeleteOnly = false)
     {
-        var vm = new RecycleConfirmViewModel(items, excludedNetworkPaths);
+        var vm = new RecycleConfirmViewModel(items, excludedNetworkPaths, safetyReport, isPermanentDeleteOnly);
         var window = new RecycleConfirmDialog
         {
             Owner = Owner,
@@ -105,6 +115,15 @@ public sealed class DialogService : IDialogService
         };
         return window.ShowDialog() == true;
     }
+
+    public bool ShowConfirm(string title, string message, bool isWarning = false) =>
+        MessageBox.Show(
+            Owner,
+            message,
+            title,
+            MessageBoxButton.YesNo,
+            isWarning ? MessageBoxImage.Warning : MessageBoxImage.Question,
+            MessageBoxResult.No) == MessageBoxResult.Yes;
 
     public bool ShowSettingsDialog(
         AppSettings workingCopy,

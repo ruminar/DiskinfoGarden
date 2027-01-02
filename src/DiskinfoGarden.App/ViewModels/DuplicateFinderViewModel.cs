@@ -16,7 +16,6 @@ namespace DiskinfoGarden.App.ViewModels;
 
 public sealed partial class DuplicateFileRowViewModel : ObservableObject
 {
-    private readonly Func<DuplicateFileRowViewModel, bool, bool> _canChangeSelection;
     private readonly Action _onSelectionChanged;
 
     public DuplicateFileItem Item { get; }
@@ -30,12 +29,6 @@ public sealed partial class DuplicateFileRowViewModel : ObservableObject
         {
             if (_isSelected == value)
             {
-                return;
-            }
-
-            if (value && !_canChangeSelection(this, true))
-            {
-                OnPropertyChanged(nameof(IsSelected));
                 return;
             }
 
@@ -62,27 +55,101 @@ public sealed partial class DuplicateFileRowViewModel : ObservableObject
     {
         StorageType.LocalSsd => "SSD",
         StorageType.LocalHdd => "HDD",
-        StorageType.NetworkSmb => LocalizationService.Instance.Get("Dup.Storage.SmbReadOnly"),
+        StorageType.NetworkSmb => LocalizationService.Instance.Get("Dup.Storage.SmbPermanent"),
         StorageType.Removable => "Removable",
         _ => "Unknown"
     };
     public bool IsNetwork => Item.IsNetwork;
-    public bool CanCheckForRecycle => !Item.IsNetwork;
+    public bool CanCheckForRecycle => true;
     public bool IsHardLinkMember => Item.IsHardLinkMember;
+    public bool IsSuspectedCorrupt => Item.IsSuspectedCorrupt;
+    public bool IsZipFile => ZipIntegrityChecker.IsZipFilePath(FullPath);
+
+    public string MatchStatusText
+    {
+        get
+        {
+            var loc = LocalizationService.Instance;
+            if (Item.IsStale)
+            {
+                return loc.Get("Dup.Match.Stale");
+            }
+
+            return Item.MatchKind switch
+            {
+                DuplicateMatchKind.ExactMatch => loc.Get("Dup.Match.Exact"),
+                DuplicateMatchKind.ProbableMatch => string.IsNullOrEmpty(Item.SubGroupLabel)
+                    ? loc.Get("Dup.Match.Probable")
+                    : loc.Format("Dup.Match.ProbableWithSubFormat", Item.SubGroupLabel),
+                _ => loc.Get("Dup.Match.Candidate")
+            };
+        }
+    }
+
+    public string WarningText
+    {
+        get
+        {
+            var loc = LocalizationService.Instance;
+            var parts = new List<string>(2);
+            if (Item.IsSuspectedCorrupt)
+            {
+                parts.Add(loc.Get("Dup.Warn.SuspectedCorrupt"));
+            }
+            if (Item.IsHardLinkMember)
+            {
+                parts.Add(loc.Format("Dup.Badge.HardLinkMemberFormat", Item.HardLinkGroupId));
+            }
+            return parts.Count == 0 ? string.Empty : string.Join(" / ", parts);
+        }
+    }
+
     public string HardLinkNotice => Item.IsHardLinkMember
         ? LocalizationService.Instance.Format("Dup.Badge.HardLinkMemberFormat", Item.HardLinkGroupId)
         : string.Empty;
 
+    public string ZipIntegrityText
+    {
+        get
+        {
+            if (!IsZipFile && Item.ZipIntegrityStatus == ZipIntegrityStatus.NotChecked)
+            {
+                return string.Empty;
+            }
+
+            var loc = LocalizationService.Instance;
+            return Item.ZipIntegrityStatus switch
+            {
+                ZipIntegrityStatus.NotChecked => loc.Get("Dup.Zip.NotChecked"),
+                ZipIntegrityStatus.Valid => loc.Get("Dup.Zip.Valid"),
+                ZipIntegrityStatus.Corrupted => loc.Get("Dup.Zip.Corrupted"),
+                ZipIntegrityStatus.CannotInspect => loc.Get("Dup.Zip.CannotInspect"),
+                ZipIntegrityStatus.Cancelled => loc.Get("Dup.Zip.Cancelled"),
+                _ => string.Empty
+            };
+        }
+    }
+
+    public string ZipIntegrityTooltip => Item.ZipIntegrityDetail ?? string.Empty;
+
     public DuplicateFileRowViewModel(
         DuplicateFileItem item,
         int groupId,
-        Func<DuplicateFileRowViewModel, bool, bool> canChangeSelection,
         Action onSelectionChanged)
     {
         Item = item;
         GroupId = groupId;
-        _canChangeSelection = canChangeSelection;
         _onSelectionChanged = onSelectionChanged;
+    }
+
+    public void RefreshDisplay()
+    {
+        OnPropertyChanged(nameof(StorageTypeText));
+        OnPropertyChanged(nameof(MatchStatusText));
+        OnPropertyChanged(nameof(WarningText));
+        OnPropertyChanged(nameof(HardLinkNotice));
+        OnPropertyChanged(nameof(ZipIntegrityText));
+        OnPropertyChanged(nameof(ZipIntegrityTooltip));
     }
 }
 
@@ -101,14 +168,47 @@ public sealed partial class DuplicateGroupRowViewModel : ObservableObject
     public string FormattedReclaimable => ByteSizeFormatter.Format(Group.ReclaimableBytes);
     public string ShortSha256 => Group.ShortSha256;
     public bool HasHardLinks => Group.HasHardLinks;
-    public string HardLinkBadge => Group.HasHardLinks ? LocalizationService.Instance.Get("Dup.Badge.HardLinkGroup") : string.Empty;
+    public bool HasSuspectedCorruption => Group.HasSuspectedCorruption;
+    public bool IsQuickCheck => Group.IsQuickCheck;
+
+    public string ComparisonStatusText
+    {
+        get
+        {
+            var loc = LocalizationService.Instance;
+            if (!Group.IsQuickCheck)
+            {
+                return loc.Get("Dup.GroupStatus.Exact");
+            }
+            return Group.HasProbableMatches
+                ? loc.Get("Dup.GroupStatus.Probable")
+                : loc.Get("Dup.GroupStatus.Candidate");
+        }
+    }
+
+    public string NotesBadge
+    {
+        get
+        {
+            var loc = LocalizationService.Instance;
+            var parts = new List<string>(2);
+            if (Group.HasSuspectedCorruption)
+            {
+                parts.Add(loc.Get("Dup.Badge.SuspectedCorruptGroup"));
+            }
+            if (Group.HasHardLinks)
+            {
+                parts.Add(loc.Get("Dup.Badge.HardLinkGroup"));
+            }
+            return parts.Count == 0 ? string.Empty : string.Join(" / ", parts);
+        }
+    }
 
     public int SelectedCount => Files.Count(static f => f.IsSelected);
 
     public DuplicateGroupRowViewModel(
         DuplicateGroup group,
-        Action onAnySelectionChanged,
-        Action<string> onGuardBlocked)
+        Action onAnySelectionChanged)
     {
         Group = group;
         Files = [];
@@ -118,28 +218,6 @@ public sealed partial class DuplicateGroupRowViewModel : ObservableObject
             var row = new DuplicateFileRowViewModel(
                 file,
                 group.GroupId,
-                canChangeSelection: (candidate, newVal) =>
-                {
-                    if (!newVal)
-                    {
-                        return true;
-                    }
-
-                    if (candidate.IsNetwork)
-                    {
-                        onGuardBlocked(LocalizationService.Instance.Get("Dup.Guard.NetworkCannotSelect"));
-                        return false;
-                    }
-
-                    var proposed = Files.Where(static f => f.IsSelected).Select(static f => f.Item).ToHashSet();
-                    proposed.Add(candidate.Item);
-                    if (!SafeFileOperator.CanSafelySelectForRemoval(Group, proposed))
-                    {
-                        onGuardBlocked(LocalizationService.Instance.Get("Dup.Guard.MustKeepOneCopy"));
-                        return false;
-                    }
-                    return true;
-                },
                 onSelectionChanged: () =>
                 {
                     OnPropertyChanged(nameof(SelectedCount));
@@ -154,21 +232,36 @@ public sealed partial class DuplicateGroupRowViewModel : ObservableObject
         OnPropertyChanged(nameof(DuplicateCount));
         OnPropertyChanged(nameof(SelectedCount));
     }
+
+    public void RefreshDisplay()
+    {
+        OnPropertyChanged(nameof(ComparisonStatusText));
+        OnPropertyChanged(nameof(NotesBadge));
+        OnPropertyChanged(nameof(DuplicateCount));
+        OnPropertyChanged(nameof(SelectedCount));
+        foreach (var f in Files)
+        {
+            f.RefreshDisplay();
+        }
+    }
 }
 
 public sealed partial class DuplicateFinderViewModel : ObservableObject
 {
     private readonly DuplicateDetectionPipeline _pipeline;
     private readonly SafeFileOperator _safeFileOperator;
+    private readonly ZipIntegrityChecker _zipChecker = new();
     private readonly IDialogService _dialogService;
     private readonly IClipboardService _clipboardService;
     private readonly ILogger<DuplicateFinderViewModel> _logger;
     private readonly Func<AppSettings> _getSettings;
     private readonly Action<ScanProgress, bool> _onStatusUpdated;
     private readonly Action<IReadOnlyList<ScanIssue>> _onIssuesUpdated;
+    private readonly Action? _onOpenSettings;
 
     private CancellationTokenSource? _cts;
     private DuplicateDetectionResult? _lastResult;
+    private bool _lastDetectSuspectedCorruption = true;
 
     public ObservableCollection<string> TargetFolders { get; } = [];
     public ObservableCollection<DuplicateGroupRowViewModel> Groups { get; } = [];
@@ -203,6 +296,9 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(CancelDetectionCommand))]
     [NotifyCanExecuteChangedFor(nameof(ExportCsvCommand))]
     [NotifyCanExecuteChangedFor(nameof(RecycleCheckedFilesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RunFullCheckOnSelectedGroupCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CheckSelectedZipIntegrityCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CheckGroupZipsIntegrityCommand))]
     private bool _isScanning;
 
     [ObservableProperty]
@@ -210,19 +306,24 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
     private bool _hasResult;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RunFullCheckOnSelectedGroupCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CheckGroupZipsIntegrityCommand))]
     private DuplicateGroupRowViewModel? _selectedGroup;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CheckSelectedZipIntegrityCommand))]
     private DuplicateFileRowViewModel? _selectedFileRow;
 
     [ObservableProperty] private string _summaryGroupCountText = "0";
     [ObservableProperty] private string _summaryFileCountText = "0";
     [ObservableProperty] private string _summaryReclaimableText = "0 B";
+    [ObservableProperty] private string _summaryReclaimableLabel = string.Empty;
     [ObservableProperty] private string _summaryCloudSkippedText = string.Empty;
     [ObservableProperty] private bool _hasSkippedCloudFiles;
     [ObservableProperty] private string _checkedSummaryText = string.Empty;
     [ObservableProperty] private string _guardNoticeText = string.Empty;
     [ObservableProperty] private string _bulkSelectFolderPrefix = string.Empty;
+    [ObservableProperty] private string _unDupSettingsSummaryText = string.Empty;
 
     public DuplicateFinderViewModel(
         DuplicateDetectionPipeline pipeline,
@@ -232,7 +333,8 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         ILogger<DuplicateFinderViewModel> logger,
         Func<AppSettings> getSettings,
         Action<ScanProgress, bool> onStatusUpdated,
-        Action<IReadOnlyList<ScanIssue>> onIssuesUpdated)
+        Action<IReadOnlyList<ScanIssue>> onIssuesUpdated,
+        Action? onOpenSettings = null)
     {
         _pipeline = pipeline;
         _safeFileOperator = safeFileOperator;
@@ -242,17 +344,27 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         _getSettings = getSettings;
         _onStatusUpdated = onStatusUpdated;
         _onIssuesUpdated = onIssuesUpdated;
+        _onOpenSettings = onOpenSettings;
 
         var s = getSettings();
         _excludeHiddenAndSystem = s.ExcludeHiddenAndSystem;
         _excludeCloudPlaceholders = s.ExcludeCloudPlaceholders;
         _isHorizontalSplit = s.DuplicateHorizontalSplit;
+        _lastDetectSuspectedCorruption = s.DetectSuspectedCorruption;
         SetMinSizeFromBytes(s.MinDuplicateFileSizeBytes);
+        RefreshSettingsSummary();
+        UpdateSummaryReclaimableLabel();
         UpdateCheckedSummary();
 
         LocalizationService.Instance.LanguageChanged += (_, _) =>
         {
+            RefreshSettingsSummary();
+            UpdateSummaryReclaimableLabel();
             UpdateCheckedSummary();
+            foreach (var g in Groups)
+            {
+                g.RefreshDisplay();
+            }
             if (_lastResult is not null && _lastResult.SkippedCloudPlaceholderCount > 0)
             {
                 SummaryCloudSkippedText = LocalizationService.Instance.Format(
@@ -262,6 +374,23 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         };
 
         TargetFolders.CollectionChanged += (_, _) => StartDetectionCommand.NotifyCanExecuteChanged();
+    }
+
+    public void RefreshSettingsSummary()
+    {
+        var s = _getSettings();
+        var loc = LocalizationService.Instance;
+        UnDupSettingsSummaryText = s.FullCheckUnlimited
+            ? loc.Get("Dup.UnDupSummary.Unlimited")
+            : loc.Format("Dup.UnDupSummary.ThresholdFormat", s.FullCheckThresholdMiB.ToString("N0"), s.QuickCheckSampleSizeMiB.ToString("N0"));
+    }
+
+    private void UpdateSummaryReclaimableLabel()
+    {
+        var loc = LocalizationService.Instance;
+        SummaryReclaimableLabel = Groups.Any(static g => g.IsQuickCheck)
+            ? loc.Get("Dup.Summary.ReclaimableReference")
+            : loc.Get("Dup.Summary.Reclaimable");
     }
 
     partial void OnExcludeCloudPlaceholdersChanged(bool value)
@@ -318,6 +447,13 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         {
             // Ignore malformed drag-and-drop paths.
         }
+    }
+
+    [RelayCommand]
+    private void OpenComparisonSettings()
+    {
+        _onOpenSettings?.Invoke();
+        RefreshSettingsSummary();
     }
 
     [RelayCommand]
@@ -384,6 +520,21 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         settings.ExcludeHiddenAndSystem = ExcludeHiddenAndSystem;
         settings.ExcludeCloudPlaceholders = ExcludeCloudPlaceholders;
 
+        // Snapshot UnDup settings at scan start
+        _lastDetectSuspectedCorruption = settings.DetectSuspectedCorruption;
+        var options = new DuplicateDetectionOptions
+        {
+            MinFileSizeBytes = minBytes,
+            ExcludeHiddenAndSystem = ExcludeHiddenAndSystem,
+            ExcludeCloudPlaceholders = ExcludeCloudPlaceholders,
+            ExcludePatterns = settings.ExcludePatterns.ToList(),
+            AppSettings = settings.Clone(),
+            FullCheckUnlimited = settings.FullCheckUnlimited,
+            FullCheckThresholdBytes = settings.FullCheckThresholdMiB * 1024L * 1024L,
+            QuickCheckSampleSizeBytes = settings.QuickCheckSampleSizeMiB * 1024L * 1024L,
+            DetectSuspectedCorruption = settings.DetectSuspectedCorruption
+        };
+
         var loc = LocalizationService.Instance;
         _onStatusUpdated(new ScanProgress(loc.Get("Dup.Stage.Metadata"), 0, 0, 0, string.Empty, 0, TimeSpan.Zero), true);
         using var throttle = new ScanProgressThrottle(p => _onStatusUpdated(p, true), intervalMs: 150);
@@ -391,15 +542,6 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         try
         {
             _logger.LogInformation("Starting duplicate detection on {Count} folders", TargetFolders.Count);
-            var options = new DuplicateDetectionOptions
-            {
-                MinFileSizeBytes = minBytes,
-                ExcludeHiddenAndSystem = ExcludeHiddenAndSystem,
-                ExcludeCloudPlaceholders = ExcludeCloudPlaceholders,
-                ExcludePatterns = settings.ExcludePatterns,
-                AppSettings = settings
-            };
-
             var result = await _pipeline.DetectAsync(TargetFolders.ToList(), options, throttle, _cts.Token);
             throttle.Stop();
             _lastResult = result;
@@ -474,13 +616,264 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         }
     }
 
+    private bool CanRunFullCheckOnSelectedGroup() =>
+        !IsScanning && SelectedGroup is { IsQuickCheck: true };
+
+    [RelayCommand(CanExecute = nameof(CanRunFullCheckOnSelectedGroup))]
+    private async Task RunFullCheckOnSelectedGroupAsync()
+    {
+        var targetGroup = SelectedGroup;
+        if (targetGroup is null || !targetGroup.IsQuickCheck)
+        {
+            return;
+        }
+
+        var loc = LocalizationService.Instance;
+        if (!_dialogService.ShowConfirm(
+            loc.Get("Dup.FullCheck.ConfirmTitle"),
+            loc.Format("Dup.FullCheck.ConfirmBody", targetGroup.RepresentativeFileName, targetGroup.Files.Count.ToString("N0"))))
+        {
+            return;
+        }
+
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        IsScanning = true;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        var settings = _getSettings().Clone();
+        int startGroupId = Groups.Count > 0 ? Groups.Max(static g => g.GroupId) + 1 : 1;
+
+        _onStatusUpdated(new ScanProgress(loc.Get("Dup.Stage.FullHash"), 0, 0, 0, targetGroup.RepresentativeFileName, 0, TimeSpan.Zero, 0, targetGroup.Files.Count), true);
+        using var throttle = new ScanProgressThrottle(p => _onStatusUpdated(p, true), intervalMs: 150);
+
+        try
+        {
+            var fcResult = await _pipeline.RunFullCheckOnGroupAsync(targetGroup.Group, startGroupId, settings, throttle, _cts.Token);
+            throttle.Stop();
+
+            if (fcResult.WasCancelled)
+            {
+                if (fcResult.StaleFilePaths.Count > 0)
+                {
+                    var staleSet = fcResult.StaleFilePaths.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    foreach (var row in targetGroup.Files)
+                    {
+                        if (staleSet.Contains(row.FullPath))
+                        {
+                            row.Item.IsStale = true;
+                            row.RefreshDisplay();
+                        }
+                    }
+                }
+
+                _onStatusUpdated(new ScanProgress(loc.Get("Main.Status.Cancelled"), targetGroup.Files.Count, 0, 0, string.Empty, fcResult.Issues.Count, sw.Elapsed), false);
+                return;
+            }
+
+            // Replace ONLY the selected QuickCheck group with returned exact-match groups
+            int nextGroupId = Groups.Count > 0 ? Groups.Max(static g => g.GroupId) + 1 : 1;
+            var updatedModels = new List<DuplicateGroup>(Groups.Count + fcResult.ExactGroups.Count);
+            var preservedSelections = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var g in Groups)
+            {
+                if (ReferenceEquals(g, targetGroup))
+                {
+                    continue;
+                }
+
+                updatedModels.Add(g.Group);
+                foreach (var f in g.Files)
+                {
+                    if (f.IsSelected)
+                    {
+                        preservedSelections[f.FullPath] = true;
+                    }
+                }
+            }
+
+            var newExactGroupIds = new HashSet<int>();
+            foreach (var eg in fcResult.ExactGroups)
+            {
+                var renumbered = new DuplicateGroup(
+                    groupId: nextGroupId++,
+                    fileSize: eg.FileSize,
+                    sha256Hex: eg.Sha256Hex,
+                    files: eg.Files,
+                    distinctPhysicalCount: eg.DistinctPhysicalCount,
+                    hasHardLinks: eg.HasHardLinks,
+                    comparisonMode: DuplicateComparisonMode.FullCheck);
+                updatedModels.Add(renumbered);
+                newExactGroupIds.Add(renumbered.GroupId);
+            }
+
+            DuplicateDetectionPipeline.SortDuplicateGroups(updatedModels);
+            RebuildGroupsAndResult(updatedModels, preservedSelections);
+
+            SelectedGroup = Groups.FirstOrDefault(g => newExactGroupIds.Contains(g.GroupId)) ?? Groups.FirstOrDefault();
+
+            _onStatusUpdated(new ScanProgress(
+                loc.Get("Main.Status.Completed"),
+                targetGroup.Files.Count,
+                0,
+                Groups.Sum(static g => g.ReclaimableBytes),
+                string.Empty,
+                fcResult.Issues.Count,
+                sw.Elapsed), false);
+
+            if (fcResult.ExactGroups.Count == 0)
+            {
+                _dialogService.ShowInfo(
+                    loc.Get("Dup.FullCheck.DoneTitle"),
+                    loc.Get("Dup.FullCheck.NoExactMatchesBody"));
+            }
+            else if (fcResult.StaleFilePaths.Count > 0)
+            {
+                _dialogService.ShowWarning(
+                    loc.Get("Dup.FullCheck.DoneTitle"),
+                    loc.Format("Dup.FullCheck.DoneWithStaleBody", fcResult.ExactGroups.Count.ToString("N0"), fcResult.StaleFilePaths.Count.ToString("N0")));
+            }
+        }
+        catch (Exception ex)
+        {
+            throttle.Stop();
+            _logger.LogError(ex, "Full check on selected group failed");
+            _onStatusUpdated(new ScanProgress(loc.Get("Main.Status.Error"), 0, 0, 0, string.Empty, 0, sw.Elapsed), false);
+            _dialogService.ShowError(loc.Get("Dup.Dialog.ErrorTitle"), ex.Message);
+        }
+        finally
+        {
+            throttle.Stop();
+            IsScanning = false;
+        }
+    }
+
+    private bool CanCheckSelectedZip() => !IsScanning && SelectedFileRow is { IsZipFile: true };
+
+    [RelayCommand(CanExecute = nameof(CanCheckSelectedZip))]
+    private async Task CheckSelectedZipIntegrityAsync()
+    {
+        if (SelectedFileRow is not { IsZipFile: true } row)
+        {
+            return;
+        }
+
+        await RunZipIntegrityChecksAsync([row]);
+    }
+
+    private bool CanCheckGroupZips() =>
+        !IsScanning && SelectedGroup is not null && SelectedGroup.Files.Any(static f => f.IsZipFile);
+
+    [RelayCommand(CanExecute = nameof(CanCheckGroupZips))]
+    private async Task CheckGroupZipsIntegrityAsync()
+    {
+        if (SelectedGroup is null)
+        {
+            return;
+        }
+
+        var zipRows = SelectedGroup.Files.Where(static f => f.IsZipFile).ToList();
+        if (zipRows.Count == 0)
+        {
+            return;
+        }
+
+        await RunZipIntegrityChecksAsync(zipRows);
+    }
+
+    private async Task RunZipIntegrityChecksAsync(IReadOnlyList<DuplicateFileRowViewModel> rows)
+    {
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        IsScanning = true;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var loc = LocalizationService.Instance;
+        var token = _cts.Token;
+
+        try
+        {
+            int total = rows.Count;
+            for (int i = 0; i < total; i++)
+            {
+                if (token.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                var row = rows[i];
+                int index = i;
+                var fileProgress = new Progress<double>(ratio =>
+                {
+                    double overall = (index + ratio) / total;
+                    _onStatusUpdated(new ScanProgress(
+                        loc.Get("Dup.Zip.StageChecking"),
+                        index,
+                        0,
+                        row.Item.Size,
+                        row.FileName,
+                        0,
+                        sw.Elapsed,
+                        (long)(overall * 1000.0),
+                        1000), true);
+                });
+
+                _onStatusUpdated(new ScanProgress(
+                    loc.Get("Dup.Zip.StageChecking"),
+                    index,
+                    0,
+                    row.Item.Size,
+                    row.FileName,
+                    0,
+                    sw.Elapsed,
+                    (long)((double)index / total * 1000.0),
+                    1000), true);
+
+                var res = await _zipChecker.CheckAsync(row.FullPath, fileProgress, token);
+                row.Item.ZipIntegrityStatus = res.Status;
+                row.Item.ZipIntegrityDetail = res.Message;
+                row.RefreshDisplay();
+
+                if (res.Status == ZipIntegrityStatus.Cancelled)
+                {
+                    break;
+                }
+            }
+
+            _onStatusUpdated(new ScanProgress(
+                token.IsCancellationRequested ? loc.Get("Main.Status.Cancelled") : loc.Get("Main.Status.Completed"),
+                total,
+                0,
+                rows.Sum(static r => r.Item.Size),
+                string.Empty,
+                0,
+                sw.Elapsed), false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ZIP integrity check failed");
+            _onStatusUpdated(new ScanProgress(loc.Get("Main.Status.Error"), 0, 0, 0, string.Empty, 0, sw.Elapsed), false);
+            _dialogService.ShowError(loc.Get("Dup.Dialog.ErrorTitle"), ex.Message);
+        }
+        finally
+        {
+            IsScanning = false;
+        }
+    }
+
     [RelayCommand]
     private void SelectOlderKeepNewest()
     {
-        GuardNoticeText = string.Empty;
+        int skippedQuickGroups = 0;
         foreach (var groupVm in Groups)
         {
-            // Keep the newest file (prefer local or newest overall) unselected; select older local files while preserving >=1 physical copy.
+            // Bulk selection helpers target FullCheck (ExactMatch) groups ONLY.
+            if (groupVm.IsQuickCheck)
+            {
+                skippedQuickGroups++;
+                continue;
+            }
+
             foreach (var f in groupVm.Files)
             {
                 f.ForceSetSelected(false);
@@ -492,7 +885,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
                 .ToList();
 
             var selectedSet = new HashSet<DuplicateFileItem>();
-            // Skip index 0 (newest) so it always stays preserved
+            // Skip index 0 (newest) so it stays preserved; also avoid auto-selecting SMB permanent-delete items.
             for (int i = 1; i < ordered.Count; i++)
             {
                 var candidate = ordered[i];
@@ -514,7 +907,14 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
 
             groupVm.RefreshCounts();
         }
+
         UpdateCheckedSummary();
+        if (skippedQuickGroups > 0 && string.IsNullOrEmpty(GuardNoticeText))
+        {
+            GuardNoticeText = LocalizationService.Instance.Format(
+                "Dup.Guard.BulkSkippedQuickCheckFormat",
+                skippedQuickGroups.ToString("N0"));
+        }
     }
 
     [RelayCommand]
@@ -544,9 +944,16 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
             return;
         }
 
-        GuardNoticeText = string.Empty;
+        int skippedQuickGroups = 0;
         foreach (var groupVm in Groups)
         {
+            // Bulk selection helpers target FullCheck (ExactMatch) groups ONLY.
+            if (groupVm.IsQuickCheck)
+            {
+                skippedQuickGroups++;
+                continue;
+            }
+
             var selectedSet = groupVm.Files.Where(static f => f.IsSelected).Select(static f => f.Item).ToHashSet();
 
             foreach (var row in groupVm.Files)
@@ -574,6 +981,10 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         }
 
         UpdateCheckedSummary();
+        if (skippedQuickGroups > 0 && string.IsNullOrEmpty(GuardNoticeText))
+        {
+            GuardNoticeText = loc.Format("Dup.Guard.BulkSkippedQuickCheckFormat", skippedQuickGroups.ToString("N0"));
+        }
     }
 
     [RelayCommand]
@@ -602,81 +1013,181 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
             return;
         }
 
-        var localItems = new List<RecycleConfirmItem>();
-        var excludedNet = new List<string>();
-        foreach (var row in checkedRows)
-        {
-            if (row.IsNetwork)
-            {
-                excludedNet.Add(row.FullPath);
-            }
-            else
-            {
-                localItems.Add(new RecycleConfirmItem(row.FileName, row.FullPath, row.Item.Size));
-            }
-        }
-
-        var loc = LocalizationService.Instance;
-        if (localItems.Count == 0)
-        {
-            _dialogService.ShowWarning(loc.Get("Dup.Dialog.NoLocalTargetsTitle"), loc.Get("Dup.Dialog.NoLocalTargetsBody"));
-            return;
-        }
-
-        if (!_dialogService.ShowRecycleConfirmDialog(localItems, excludedNet))
-        {
-            return;
-        }
-
         var groupModels = Groups.Select(static g => g.Group).ToList();
         var selectionMap = new Dictionary<int, IReadOnlySet<DuplicateFileItem>>();
+        var rowByPath = new Dictionary<string, DuplicateFileRowViewModel>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var g in Groups)
         {
-            var sel = g.Files.Where(static f => f.IsSelected && !f.IsNetwork).Select(static f => f.Item).ToHashSet();
+            var sel = g.Files.Where(static f => f.IsSelected).Select(static f => f.Item).ToHashSet();
             if (sel.Count > 0)
             {
                 selectionMap[g.GroupId] = sel;
+                foreach (var row in g.Files.Where(static f => f.IsSelected))
+                {
+                    rowByPath[row.FullPath] = row;
+                }
             }
         }
 
-        var batchResult = await _safeFileOperator.MoveDuplicatesToRecycleBinAsync(groupModels, selectionMap);
-        var recycledPaths = batchResult.Items
-            .Where(static r => r.Status == RecycleItemStatus.Recycled)
+        var safetyReport = SafeFileOperator.AnalyzeDeletionSafety(groupModels, selectionMap);
+        var confirmItems = checkedRows
+            .Select(static r => new RecycleConfirmItem(r.FileName, r.FullPath, r.Item.Size, IsDirectory: false, IsPermanentDelete: r.IsNetwork))
+            .ToList();
+
+        if (!_dialogService.ShowRecycleConfirmDialog(confirmItems, [], safetyReport, isPermanentDeleteOnly: false))
+        {
+            return;
+        }
+
+        var batchResult = await _safeFileOperator.MoveDuplicatesToRecycleBinAsync(
+            groupModels,
+            selectionMap,
+            allowDeleteAllInGroupWithWarning: true,
+            allowPermanentDeleteForNetwork: true);
+
+        var allResults = batchResult.Items.ToList();
+
+        // Explicit permanent-delete fallback prompt ONLY for items where Recycle Bin was unavailable
+        // (e.g., file exceeds Recycle Bin limit or Recycle Bin disabled on that drive).
+        var unavailableItems = allResults
+            .Where(static r => r.Status == RecycleItemStatus.RecycleBinUnavailable)
+            .ToList();
+
+        if (unavailableItems.Count > 0)
+        {
+            var fallbackConfirmItems = new List<RecycleConfirmItem>(unavailableItems.Count);
+            var fallbackRequests = new List<RecycleFileRequest>(unavailableItems.Count);
+
+            foreach (var u in unavailableItems)
+            {
+                if (rowByPath.TryGetValue(u.FullPath, out var row))
+                {
+                    fallbackConfirmItems.Add(new RecycleConfirmItem(
+                        row.FileName,
+                        row.FullPath,
+                        row.Item.Size,
+                        IsDirectory: false,
+                        IsPermanentDelete: true));
+                    fallbackRequests.Add(new RecycleFileRequest(
+                        FullPath: row.FullPath,
+                        ExpectedSize: row.Item.Size,
+                        ExpectedLastWriteTimeUtc: row.Item.LastWriteTimeUtc,
+                        DuplicateGroupId: row.GroupId,
+                        IsDirectory: false,
+                        ExpectedPhysicalId: row.Item.PhysicalId,
+                        AllowPermanentDelete: true));
+                }
+            }
+
+            if (fallbackConfirmItems.Count > 0 &&
+                _dialogService.ShowRecycleConfirmDialog(fallbackConfirmItems, [], safetyReport: null, isPermanentDeleteOnly: true))
+            {
+                var permResult = await _safeFileOperator.MoveToRecycleBinAsync(fallbackRequests);
+                var permByPath = permResult.Items.ToDictionary(static r => r.FullPath, StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < allResults.Count; i++)
+                {
+                    if (allResults[i].Status == RecycleItemStatus.RecycleBinUnavailable &&
+                        permByPath.TryGetValue(allResults[i].FullPath, out var updated))
+                    {
+                        allResults[i] = updated;
+                    }
+                }
+            }
+        }
+
+        var deletedPaths = allResults
+            .Where(static r => r.Status is RecycleItemStatus.Recycled or RecycleItemStatus.PermanentlyDeleted)
             .Select(static r => r.FullPath)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var groupVm in Groups.ToList())
+        if (deletedPaths.Count > 0)
         {
-            for (int i = groupVm.Files.Count - 1; i >= 0; i--)
+            int? previousSelectedGroupId = SelectedGroup?.GroupId;
+            var preservedSelections = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            var updatedModels = new List<DuplicateGroup>(Groups.Count);
+
+            foreach (var groupVm in Groups)
             {
-                if (recycledPaths.Contains(groupVm.Files[i].FullPath))
+                foreach (var f in groupVm.Files)
                 {
-                    groupVm.Files.RemoveAt(i);
+                    if (f.IsSelected && !deletedPaths.Contains(f.FullPath))
+                    {
+                        preservedSelections[f.FullPath] = true;
+                    }
+                }
+
+                bool affected = groupVm.Files.Any(f => deletedPaths.Contains(f.FullPath));
+                if (!affected)
+                {
+                    updatedModels.Add(groupVm.Group);
+                    continue;
+                }
+
+                var reevaluated = DuplicateGroup.ReevaluateAfterRemoval(
+                    groupVm.Group,
+                    deletedPaths,
+                    _lastDetectSuspectedCorruption);
+
+                if (reevaluated is not null)
+                {
+                    updatedModels.Add(reevaluated);
                 }
             }
-            groupVm.RefreshCounts();
-            if (groupVm.Files.Count <= 1)
-            {
-                Groups.Remove(groupVm);
-            }
+
+            DuplicateDetectionPipeline.SortDuplicateGroups(updatedModels);
+            RebuildGroupsAndResult(updatedModels, preservedSelections);
+            SelectedGroup = Groups.FirstOrDefault(g => g.GroupId == previousSelectedGroupId) ?? Groups.FirstOrDefault();
         }
 
-        UpdateSummaryCountersFromCurrentGroups();
-        UpdateCheckedSummary();
+        var loc = LocalizationService.Instance;
+        int succeededCount = deletedPaths.Count;
+        var failed = allResults
+            .Where(static r => r.Status is not (RecycleItemStatus.Recycled or RecycleItemStatus.PermanentlyDeleted))
+            .ToList();
 
-        var failed = batchResult.Items.Where(static r => r.Status != RecycleItemStatus.Recycled).ToList();
         if (failed.Count == 0)
         {
             _dialogService.ShowInfo(
                 loc.Get("Dup.Dialog.RecycledTitle"),
-                loc.Format("Dup.Dialog.RecycledBody", batchResult.RecycledCount.ToString("N0")));
+                loc.Format("Dup.Dialog.RecycledBody", succeededCount.ToString("N0")));
         }
         else
         {
             var detail = string.Join(Environment.NewLine, failed.Take(10).Select(static f => $"・{Path.GetFileName(f.FullPath)}: {f.Message}"));
             _dialogService.ShowWarning(
                 loc.Get("Dup.Dialog.PartialRecycleTitle"),
-                loc.Format("Dup.Dialog.PartialRecycleBody", batchResult.RecycledCount.ToString("N0"), failed.Count.ToString("N0"), detail));
+                loc.Format("Dup.Dialog.PartialRecycleBody", succeededCount.ToString("N0"), failed.Count.ToString("N0"), detail));
+        }
+    }
+
+    [RelayCommand]
+    private void OpenFile(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        var loc = LocalizationService.Instance;
+        if (SafeFileOperator.IsExecutableOrScriptFile(path))
+        {
+            if (!_dialogService.ShowConfirm(
+                loc.Get("Dup.OpenExec.Title"),
+                loc.Format("Dup.OpenExec.Body", Path.GetFileName(path), path),
+                isWarning: true))
+            {
+                return;
+            }
+        }
+
+        try
+        {
+            SafeFileOperator.OpenFileWithDefaultApp(path);
+        }
+        catch (Exception ex)
+        {
+            _dialogService.ShowError(loc.Get("Dup.OpenFileErrorTitle"), ex.Message);
         }
     }
 
@@ -707,20 +1218,53 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         }
     }
 
+    private void RebuildGroupsAndResult(
+        IReadOnlyList<DuplicateGroup> updatedModels,
+        IReadOnlyDictionary<string, bool> preservedSelections)
+    {
+        Groups.Clear();
+        foreach (var g in updatedModels)
+        {
+            var gvm = new DuplicateGroupRowViewModel(g, onAnySelectionChanged: UpdateCheckedSummary);
+            foreach (var f in gvm.Files)
+            {
+                if (preservedSelections.ContainsKey(f.FullPath))
+                {
+                    f.ForceSetSelected(true);
+                }
+            }
+            gvm.RefreshCounts();
+            Groups.Add(gvm);
+        }
+
+        if (_lastResult is not null)
+        {
+            _lastResult = _lastResult with
+            {
+                Groups = updatedModels,
+                TotalDuplicateFiles = updatedModels.Sum(static g => (long)g.Files.Count),
+                TotalReclaimableBytes = updatedModels.Sum(static g => g.ReclaimableBytes)
+            };
+        }
+
+        UpdateSummaryCountersFromCurrentGroups();
+        UpdateSummaryReclaimableLabel();
+        UpdateCheckedSummary();
+    }
+
     private void ApplyResultToUi(DuplicateDetectionResult result)
     {
         Groups.Clear();
         foreach (var g in result.Groups)
         {
-            Groups.Add(new DuplicateGroupRowViewModel(
-                g,
-                onAnySelectionChanged: UpdateCheckedSummary,
-                onGuardBlocked: msg => GuardNoticeText = msg));
+            Groups.Add(new DuplicateGroupRowViewModel(g, onAnySelectionChanged: UpdateCheckedSummary));
         }
 
         SummaryGroupCountText = $"{result.Groups.Count:N0}";
         SummaryFileCountText = $"{result.TotalDuplicateFiles:N0}";
         SummaryReclaimableText = ByteSizeFormatter.Format(result.TotalReclaimableBytes);
+        UpdateSummaryReclaimableLabel();
+
         HasSkippedCloudFiles = result.SkippedCloudPlaceholderCount > 0;
         SummaryCloudSkippedText = HasSkippedCloudFiles
             ? LocalizationService.Instance.Format("Dup.Summary.CloudSkippedFormat", result.SkippedCloudPlaceholderCount.ToString("N0"))
@@ -734,7 +1278,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
     {
         SummaryGroupCountText = $"{Groups.Count:N0}";
         SummaryFileCountText = $"{Groups.Sum(static g => g.Files.Count):N0}";
-        long reclaim = Groups.Sum(static g => g.FileSize * Math.Max(0, g.Files.Count - 1));
+        long reclaim = Groups.Sum(static g => g.ReclaimableBytes);
         SummaryReclaimableText = ByteSizeFormatter.Format(reclaim);
     }
 
@@ -742,7 +1286,47 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
     {
         var selected = Groups.SelectMany(static g => g.Files).Where(static f => f.IsSelected).ToList();
         long bytes = selected.Sum(static f => f.Item.Size);
-        CheckedSummaryText = LocalizationService.Instance.Format("Dup.CheckedSummaryFormat", selected.Count.ToString("N0"), ByteSizeFormatter.Format(bytes));
+        var loc = LocalizationService.Instance;
+        CheckedSummaryText = loc.Format("Dup.CheckedSummaryFormat", selected.Count.ToString("N0"), ByteSizeFormatter.Format(bytes));
+
+        if (selected.Count == 0)
+        {
+            GuardNoticeText = string.Empty;
+        }
+        else
+        {
+            var groupModels = Groups.Select(static g => g.Group).ToList();
+            var selMap = new Dictionary<int, IReadOnlySet<DuplicateFileItem>>();
+            foreach (var g in Groups)
+            {
+                var set = g.Files.Where(static f => f.IsSelected).Select(static f => f.Item).ToHashSet();
+                if (set.Count > 0)
+                {
+                    selMap[g.GroupId] = set;
+                }
+            }
+
+            var report = SafeFileOperator.AnalyzeDeletionSafety(groupModels, selMap);
+            if (report.FullGroupDeletionGroupCount > 0)
+            {
+                GuardNoticeText = loc.Format("Dup.Guard.LiveFullGroupWarning", report.FullGroupDeletionGroupCount.ToString("N0"));
+            }
+            else if (report.PermanentDeleteRequiredPaths.Count > 0)
+            {
+                GuardNoticeText = loc.Format("Dup.Guard.LivePermanentWarning", report.PermanentDeleteRequiredPaths.Count.ToString("N0"));
+            }
+            else if (report.UnverifiedRetentionFileCount > 0)
+            {
+                GuardNoticeText = loc.Format("Dup.Guard.LiveUnverifiedWarning", report.UnverifiedRetentionFileCount.ToString("N0"));
+            }
+            else
+            {
+                GuardNoticeText = string.Empty;
+            }
+        }
+
         RecycleCheckedFilesCommand.NotifyCanExecuteChanged();
+        CheckSelectedZipIntegrityCommand.NotifyCanExecuteChanged();
+        CheckGroupZipsIntegrityCommand.NotifyCanExecuteChanged();
     }
 }

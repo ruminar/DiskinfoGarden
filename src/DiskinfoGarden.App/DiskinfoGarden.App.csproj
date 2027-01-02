@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net11.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
@@ -20,4 +20,15 @@
   <ItemGroup>
     <ProjectReference Include="..\DiskinfoGarden.Core\DiskinfoGarden.Core.csproj" />
   </ItemGroup>
+
+  <!-- Workaround for .NET 11 WPF PublishSingleFile BadImageFormatException on IJW mixed-mode assemblies -->
+  <Target Name="KeepIjwAssembliesOutOfBundle"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'DirectWriteForwarder.dll' or '%(Filename)%(Extension)' == 'System.Printing.dll' or '%(Filename)%(Extension)' == 'ijwhost.dll' or '%(Filename)%(Extension)' == 'vcruntime140_cor3.dll' or '%(Filename)%(Extension)' == 'PresentationNative_cor3.dll'"
+                             ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
 </Project>

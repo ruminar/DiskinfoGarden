@@ -20,6 +20,9 @@
 
   <SolidColorBrush x:Key="DangerBrush" Color="#C62828" />
   <SolidColorBrush x:Key="DangerHoverBrush" Color="#A31F1F" />
+  <SolidColorBrush x:Key="DangerBgBrush" Color="#FFEBEE" />
+  <SolidColorBrush x:Key="DangerBorderBrush" Color="#E57373" />
+  <SolidColorBrush x:Key="DangerTextBrush" Color="#991B1B" />
 
   <SolidColorBrush x:Key="WarningBgBrush" Color="#FFF8E1" />
   <SolidColorBrush x:Key="WarningBorderBrush" Color="#F5C542" />

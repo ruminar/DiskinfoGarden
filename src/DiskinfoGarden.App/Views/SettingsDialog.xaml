@@ -3,9 +3,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:DiskinfoGarden.App.Infrastructure"
         Title="{loc:Loc Settings.Title}"
-        Width="580"
-        Height="710"
-        ResizeMode="NoResize"
+        Width="600"
+        Height="740"
+        MinWidth="540"
+        MinHeight="560"
+        ResizeMode="CanResize"
         Background="{DynamicResource BgMainBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}"
         WindowStartupLocation="CenterOwner">
@@ -68,6 +70,38 @@
           <TextBox Text="{Binding DiskAnalysisCacheThresholdSeconds, UpdateSourceTrigger=PropertyChanged}" Width="66" Margin="0,0,6,0" />
           <TextBlock Text="{loc:Loc Settings.CacheThresholdUnit}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
         </StackPanel>
+
+        <TextBlock Text="{loc:Loc Settings.UnDupSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <CheckBox Content="{loc:Loc Settings.FullCheckUnlimited}"
+                  IsChecked="{Binding FullCheckUnlimited}"
+                  Margin="0,0,0,4" />
+        <TextBlock Text="{loc:Loc Settings.FullCheckUnlimitedNote}"
+                   Visibility="{Binding FullCheckUnlimited, Converter={StaticResource BoolToVis}}"
+                   Foreground="{DynamicResource WarningTextBrush}"
+                   FontSize="11"
+                   TextWrapping="Wrap"
+                   Margin="22,0,0,6" />
+        <Grid IsEnabled="{Binding IsFiniteThresholdEnabled}" Margin="0,2,0,6">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="82" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="18" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="62" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="{loc:Loc Settings.FullCheckThresholdLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+          <TextBox Grid.Column="1" Text="{Binding FullCheckThresholdMiB, UpdateSourceTrigger=PropertyChanged}" />
+          <TextBlock Grid.Column="2" Text="{loc:Loc Settings.MiBUnit}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="5,0,0,0" />
+          <TextBlock Grid.Column="4" Text="{loc:Loc Settings.QuickCheckSampleSizeLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+          <TextBox Grid.Column="5" Text="{Binding QuickCheckSampleSizeMiB, UpdateSourceTrigger=PropertyChanged}" />
+          <TextBlock Grid.Column="6" Text="{loc:Loc Settings.MiBUnit}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="5,0,0,0" />
+        </Grid>
+        <CheckBox Content="{loc:Loc Settings.DetectSuspectedCorruption}"
+                  IsChecked="{Binding DetectSuspectedCorruption}"
+                  IsEnabled="{Binding IsFiniteThresholdEnabled}"
+                  Margin="0,0,0,14" />
 
         <TextBlock Text="{loc:Loc Settings.UpdateSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
         <CheckBox Content="{loc:Loc Settings.AutoUpdateCheck}"

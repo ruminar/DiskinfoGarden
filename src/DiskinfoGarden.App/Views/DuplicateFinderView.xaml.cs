@@ -2,6 +2,9 @@ using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
 using DiskinfoGarden.App.ViewModels;
 
 namespace DiskinfoGarden.App.Views;
@@ -81,6 +84,37 @@ public partial class DuplicateFinderView : UserControl
 
             VerticalSplitter.Visibility = Visibility.Visible;
             HorizontalSplitter.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void OnFilesDataGridMouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (DataContext is not DuplicateFinderViewModel vm)
+        {
+            return;
+        }
+
+        // Ignore double-clicks originating from CheckBox, column headers, or scrollbars.
+        var current = e.OriginalSource as DependencyObject;
+        DataGridRow? clickedRow = null;
+        while (current is not null)
+        {
+            if (current is CheckBox || current is DataGridColumnHeader || current is ScrollBar)
+            {
+                return;
+            }
+            if (current is DataGridRow row)
+            {
+                clickedRow = row;
+                break;
+            }
+            current = VisualTreeHelper.GetParent(current);
+        }
+
+        if (clickedRow?.Item is DuplicateFileRowViewModel fileRow)
+        {
+            vm.OpenFileCommand.Execute(fileRow.FullPath);
+            e.Handled = true;
         }
     }
 

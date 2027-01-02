@@ -56,7 +56,7 @@ public static class CsvExporter
         await using var stream = new FileStream(outputFilePath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true);
         await using var writer = new StreamWriter(stream, Utf8WithBom);
 
-        await writer.WriteLineAsync("GroupId,Sha256,FileSizeBytes,GroupFileCount,DistinctPhysicalCount,ReclaimableBytes,FileName,FullPath,LastWriteTimeUtc,StorageType,IsHardLink,HardLinkGroupId").ConfigureAwait(false);
+        await writer.WriteLineAsync("GroupId,ComparisonMode,HashHex,FileSizeBytes,GroupFileCount,DistinctPhysicalCount,ReclaimableBytes,MatchKind,SubGroup,IsSuspectedCorrupt,ZipIntegrityStatus,FileName,FullPath,LastWriteTimeUtc,StorageType,IsHardLink,HardLinkGroupId").ConfigureAwait(false);
 
         foreach (var group in result.Groups)
         {
@@ -66,11 +66,16 @@ public static class CsvExporter
             {
                 var line = string.Join(',',
                     group.GroupId.ToString(CultureInfo.InvariantCulture),
+                    group.ComparisonMode.ToString(),
                     Escape(group.Sha256Hex),
                     group.FileSize.ToString(CultureInfo.InvariantCulture),
                     group.Files.Count.ToString(CultureInfo.InvariantCulture),
                     group.DistinctPhysicalCount.ToString(CultureInfo.InvariantCulture),
                     group.ReclaimableBytes.ToString(CultureInfo.InvariantCulture),
+                    file.MatchKind.ToString(),
+                    Escape(file.SubGroupLabel),
+                    file.IsSuspectedCorrupt ? "true" : "false",
+                    file.ZipIntegrityStatus.ToString(),
                     Escape(file.FileName),
                     Escape(file.GetFullPath()),
                     file.LastWriteTimeUtc.ToString("O", CultureInfo.InvariantCulture),

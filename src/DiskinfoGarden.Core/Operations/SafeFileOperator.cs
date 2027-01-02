@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using DiskinfoGarden.Core.Duplicates;
 using DiskinfoGarden.Core.IO;
 using DiskinfoGarden.Core.Models;
 
@@ -8,8 +9,10 @@ namespace DiskinfoGarden.Core.Operations;
 public enum RecycleItemStatus
 {
     Recycled,
+    PermanentlyDeleted,
     RejectedNetworkPath,
     RejectedLastCopyGuard,
+    RecycleBinUnavailable,
     SkippedVanished,
     SkippedModifiedToctou,
     Failed
@@ -20,7 +23,9 @@ public sealed record RecycleFileRequest(
     long? ExpectedSize = null,
     DateTime? ExpectedLastWriteTimeUtc = null,
     int? DuplicateGroupId = null,
-    bool IsDirectory = false);
+    bool IsDirectory = false,
+    FilePhysicalId? ExpectedPhysicalId = null,
+    bool AllowPermanentDelete = false);
 
 public sealed record RecycleItemResult(
     string FullPath,
@@ -30,8 +35,20 @@ public sealed record RecycleItemResult(
 public sealed record RecycleBatchResult(
     IReadOnlyList<RecycleItemResult> Items)
 {
-    public int RecycledCount => Items.Count(static i => i.Status == RecycleItemStatus.Recycled);
+    public int RecycledCount => Items.Count(static i => i.Status is RecycleItemStatus.Recycled or RecycleItemStatus.PermanentlyDeleted);
     public int SkippedOrFailedCount => Items.Count - RecycledCount;
+}
+
+public sealed record DeletionSafetyReport(
+    int FullGroupDeletionGroupCount,
+    int UnverifiedRetentionFileCount,
+    IReadOnlyList<string> PermanentDeleteRequiredPaths,
+    IReadOnlyList<string> LocalRecyclePaths)
+{
+    public bool HasAnyWarning =>
+        FullGroupDeletionGroupCount > 0 ||
+        UnverifiedRetentionFileCount > 0 ||
+        PermanentDeleteRequiredPaths.Count > 0;
 }
 
 public interface IRecycleBinProvider
@@ -41,6 +58,35 @@ public interface IRecycleBinProvider
     /// Must fail rather than permanently deleting if the Recycle Bin cannot accept the item.
     /// </summary>
     void MoveToRecycleBin(string localPath);
+}
+
+public interface IPermanentDeleteProvider
+{
+    /// <summary>
+    /// Permanently deletes a file or directory. Only invoked when the user has explicitly confirmed permanent deletion.
+    /// </summary>
+    void DeletePermanently(string path, bool isDirectory);
+}
+
+public sealed class Win32PermanentDeleteProvider : IPermanentDeleteProvider
+{
+    public void DeletePermanently(string path, bool isDirectory)
+    {
+        var ioPath = LongPathHelper.ToSafeIoPath(path);
+        if (isDirectory)
+        {
+            Directory.Delete(ioPath, recursive: true);
+        }
+        else
+        {
+            var attrs = File.GetAttributes(ioPath);
+            if ((attrs & FileAttributes.ReadOnly) != 0)
+            {
+                File.SetAttributes(ioPath, attrs & ~FileAttributes.ReadOnly);
+            }
+            File.Delete(ioPath);
+        }
+    }
 }
 
 public sealed class Win32RecycleBinProvider : IRecycleBinProvider
@@ -138,15 +184,37 @@ public sealed class Win32RecycleBinProvider : IRecycleBinProvider
 
 public sealed class SafeFileOperator
 {
-    private readonly IRecycleBinProvider _recycleBinProvider;
+    private static readonly HashSet<string> ExecutableExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".exe", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse",
+        ".wsf", ".wsh", ".msi", ".msp", ".scr", ".pif", ".hta", ".lnk", ".reg",
+        ".jar", ".msc", ".cpl", ".inf"
+    };
 
-    public SafeFileOperator(IRecycleBinProvider? recycleBinProvider = null)
+    private readonly IRecycleBinProvider _recycleBinProvider;
+    private readonly IPermanentDeleteProvider _permanentDeleteProvider;
+
+    public SafeFileOperator(
+        IRecycleBinProvider? recycleBinProvider = null,
+        IPermanentDeleteProvider? permanentDeleteProvider = null)
     {
         _recycleBinProvider = recycleBinProvider ?? new Win32RecycleBinProvider();
+        _permanentDeleteProvider = permanentDeleteProvider ?? new Win32PermanentDeleteProvider();
+    }
+
+    public static bool IsExecutableOrScriptFile(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        var ext = Path.GetExtension(path);
+        return !string.IsNullOrEmpty(ext) && ExecutableExtensions.Contains(ext);
     }
 
     /// <summary>
-    /// Enforces the invariant that at least one physically distinct copy remains unselected in a duplicate group.
+    /// Checks whether at least one physically distinct copy remains unselected in a duplicate group.
     /// </summary>
     public static bool CanSafelySelectForRemoval(
         DuplicateGroup group,
@@ -183,12 +251,74 @@ public sealed class SafeFileOperator
         return remainingCount >= 1 && (remainingPhysicalIds.Count + remainingUnidentified) >= 1;
     }
 
+    /// <summary>
+    /// Analyzes duplicate deletion selections to surface explicit warnings:
+    /// - Entire group selected (no copy left)
+    /// - Selected files without a confirmed ExactMatch copy remaining (e.g., QuickCheck group or all copies selected)
+    /// - Network/UNC files requiring explicit permanent deletion
+    /// </summary>
+    public static DeletionSafetyReport AnalyzeDeletionSafety(
+        IReadOnlyList<DuplicateGroup> groups,
+        IReadOnlyDictionary<int, IReadOnlySet<DuplicateFileItem>> selectionsByGroupId)
+    {
+        int fullGroupDeletions = 0;
+        int unverifiedRetentionFiles = 0;
+        var permanentRequired = new List<string>();
+        var localRecycle = new List<string>();
+
+        var groupById = groups.ToDictionary(static g => g.GroupId);
+
+        foreach (var kv in selectionsByGroupId)
+        {
+            if (!groupById.TryGetValue(kv.Key, out var group) || kv.Value.Count == 0)
+            {
+                continue;
+            }
+
+            var selected = kv.Value;
+            bool leavesAtLeastOne = CanSafelySelectForRemoval(group, selected);
+            if (!leavesAtLeastOne)
+            {
+                fullGroupDeletions++;
+            }
+
+            bool hasConfirmedExactRetention =
+                group.ComparisonMode == DuplicateComparisonMode.FullCheck && leavesAtLeastOne;
+
+            foreach (var item in selected)
+            {
+                var fullPath = item.GetFullPath();
+                if (!hasConfirmedExactRetention)
+                {
+                    unverifiedRetentionFiles++;
+                }
+
+                if (LongPathHelper.IsNetworkPath(fullPath))
+                {
+                    permanentRequired.Add(fullPath);
+                }
+                else
+                {
+                    localRecycle.Add(fullPath);
+                }
+            }
+        }
+
+        return new DeletionSafetyReport(
+            fullGroupDeletions,
+            unverifiedRetentionFiles,
+            permanentRequired,
+            localRecycle);
+    }
+
     public Task<RecycleBatchResult> MoveDuplicatesToRecycleBinAsync(
         IReadOnlyList<DuplicateGroup> groups,
         IReadOnlyDictionary<int, IReadOnlySet<DuplicateFileItem>> selectionsByGroupId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool allowDeleteAllInGroupWithWarning = false,
+        bool allowPermanentDeleteForNetwork = false)
     {
-        var guardedRequests = new List<RecycleFileRequest>();
+        var requests = new List<RecycleFileRequest>();
         var preRejected = new List<RecycleItemResult>();
 
         var groupById = groups.ToDictionary(static g => g.GroupId);
@@ -206,7 +336,7 @@ public sealed class SafeFileOperator
                 continue;
             }
 
-            if (!CanSafelySelectForRemoval(group, selected))
+            if (!allowDeleteAllInGroupWithWarning && !CanSafelySelectForRemoval(group, selected))
             {
                 foreach (var item in selected)
                 {
@@ -220,16 +350,20 @@ public sealed class SafeFileOperator
 
             foreach (var item in selected)
             {
-                guardedRequests.Add(new RecycleFileRequest(
-                    FullPath: item.GetFullPath(),
+                var path = item.GetFullPath();
+                bool isNet = LongPathHelper.IsNetworkPath(path);
+                requests.Add(new RecycleFileRequest(
+                    FullPath: path,
                     ExpectedSize: item.Size,
                     ExpectedLastWriteTimeUtc: item.LastWriteTimeUtc,
                     DuplicateGroupId: group.GroupId,
-                    IsDirectory: false));
+                    IsDirectory: false,
+                    ExpectedPhysicalId: item.PhysicalId,
+                    AllowPermanentDelete: isNet && allowPermanentDeleteForNetwork));
             }
         }
 
-        return MoveToRecycleBinInternalAsync(guardedRequests, preRejected, cancellationToken);
+        return MoveToRecycleBinInternalAsync(requests, preRejected, cancellationToken);
     }
 
     public Task<RecycleBatchResult> MoveToRecycleBinAsync(
@@ -254,20 +388,21 @@ public sealed class SafeFileOperator
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var path = req.FullPath;
+                bool isNetwork = LongPathHelper.IsNetworkPath(path);
 
-                // Rule 1: Never delete network / UNC / mapped network drive files.
-                if (LongPathHelper.IsNetworkPath(path))
+                // Rule 1: Network / UNC paths cannot use Recycle Bin; require explicit AllowPermanentDelete confirmation.
+                if (isNetwork && !req.AllowPermanentDelete)
                 {
                     results.Add(new RecycleItemResult(
                         path,
                         RecycleItemStatus.RejectedNetworkPath,
-                        "ネットワーク共有上のファイルは誤削除防止のためアプリから削除できません。"));
+                        "ネットワーク共有上のファイルはゴミ箱に対応していません。完全削除には明示的な確認が必要です。"));
                     continue;
                 }
 
                 var ioPath = LongPathHelper.ToSafeIoPath(path);
 
-                // Rule 2: TOCTOU re-validation immediately before moving to Recycle Bin.
+                // Rule 2: TOCTOU re-validation immediately before deletion (existence, size, timestamp, and physical ID).
                 if (req.IsDirectory)
                 {
                     if (!Directory.Exists(ioPath))
@@ -314,6 +449,19 @@ public sealed class SafeFileOperator
                                 continue;
                             }
                         }
+
+                        if (req.ExpectedPhysicalId.HasValue && !isNetwork)
+                        {
+                            var currentPhys = HardLinkChecker.TryGetPhysicalId(path);
+                            if (currentPhys.HasValue && currentPhys.Value != req.ExpectedPhysicalId.Value)
+                            {
+                                results.Add(new RecycleItemResult(
+                                    path,
+                                    RecycleItemStatus.SkippedModifiedToctou,
+                                    "スキャン後にファイル実体が差し替わったため中止しました（File ID不一致）。"));
+                                continue;
+                            }
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -322,15 +470,38 @@ public sealed class SafeFileOperator
                     }
                 }
 
-                // Rule 3: Recycle Bin only (never permanent File.Delete).
-                try
+                // Rule 3: Explicit permanent delete (only when explicitly confirmed by user) OR strict Recycle Bin only.
+                if (req.AllowPermanentDelete)
                 {
-                    _recycleBinProvider.MoveToRecycleBin(path);
-                    results.Add(new RecycleItemResult(path, RecycleItemStatus.Recycled, "ゴミ箱へ移動しました。"));
+                    try
+                    {
+                        _permanentDeleteProvider.DeletePermanently(path, req.IsDirectory);
+                        results.Add(new RecycleItemResult(path, RecycleItemStatus.PermanentlyDeleted, "完全削除しました。"));
+                    }
+                    catch (Exception ex)
+                    {
+                        results.Add(new RecycleItemResult(path, RecycleItemStatus.Failed, ex.Message));
+                    }
                 }
-                catch (Exception ex)
+                else
                 {
-                    results.Add(new RecycleItemResult(path, RecycleItemStatus.Failed, ex.Message));
+                    try
+                    {
+                        _recycleBinProvider.MoveToRecycleBin(path);
+                        results.Add(new RecycleItemResult(path, RecycleItemStatus.Recycled, "ゴミ箱へ移動しました。"));
+                    }
+                    catch (IOException ex)
+                    {
+                        results.Add(new RecycleItemResult(path, RecycleItemStatus.RecycleBinUnavailable, ex.Message));
+                    }
+                    catch (COMException ex)
+                    {
+                        results.Add(new RecycleItemResult(path, RecycleItemStatus.RecycleBinUnavailable, ex.Message));
+                    }
+                    catch (Exception ex)
+                    {
+                        results.Add(new RecycleItemResult(path, RecycleItemStatus.Failed, ex.Message));
+                    }
                 }
             }
 
@@ -354,6 +525,21 @@ public sealed class SafeFileOperator
         {
             FileName = "explorer.exe",
             Arguments = arguments,
+            UseShellExecute = true
+        });
+    }
+
+    public static void OpenFileWithDefaultApp(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        var cleanPath = LongPathHelper.StripExtendedPrefix(path);
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = cleanPath,
             UseShellExecute = true
         });
     }

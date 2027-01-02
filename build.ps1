@@ -196,7 +196,7 @@ $runtimeNote = if ($isSelfContained) {
     'Self-contained build (no separate .NET runtime installation required).'
 }
 else {
-    'Framework-dependent build (requires .NET 10 Desktop Runtime on Windows).'
+    'Framework-dependent build (requires .NET 11 Desktop Runtime on Windows).'
 }
 
 $readmeLines = @(

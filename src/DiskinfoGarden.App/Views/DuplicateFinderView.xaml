@@ -25,7 +25,7 @@
         <Grid Grid.Column="0" Margin="0,0,12,0">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="86" />
+            <RowDefinition Height="96" />
           </Grid.RowDefinitions>
 
           <DockPanel Grid.Row="0" Margin="0,0,0,6">
@@ -55,7 +55,7 @@
         </Grid>
 
         <!-- Right Options + Action Buttons -->
-        <StackPanel Grid.Column="1" Width="340">
+        <StackPanel Grid.Column="1" Width="365">
           <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
             <TextBlock Text="{loc:Loc Dup.MinSize}" VerticalAlignment="Center" Margin="0,0,6,0" />
             <TextBox Text="{Binding MinSizeValue, UpdateSourceTrigger=PropertyChanged}" Width="66" Margin="0,0,4,0" />
@@ -69,7 +69,23 @@
 
           <CheckBox Content="{loc:Loc Dup.ExcludeCloud}"
                     IsChecked="{Binding ExcludeCloudPlaceholders}"
-                    Margin="0,0,0,8" />
+                    Margin="0,0,0,6" />
+
+          <!-- UnDup Comparison Settings Summary + Shortcut -->
+          <DockPanel Margin="0,0,0,8">
+            <Button DockPanel.Dock="Right"
+                    Content="{loc:Loc Dup.ComparisonSettingsButton}"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    Padding="8,2"
+                    FontSize="11"
+                    Command="{Binding OpenComparisonSettingsCommand}" />
+            <TextBlock Text="{Binding UnDupSettingsSummaryText}"
+                       FontSize="11"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis"
+                       Margin="0,0,6,0" />
+          </DockPanel>
 
           <WrapPanel Orientation="Horizontal">
             <Button Content="{loc:Loc Dup.Start}" Style="{StaticResource PrimaryButtonStyle}"
@@ -107,7 +123,7 @@
           <TextBlock Text="{Binding SummaryGroupCountText}" FontWeight="Bold" Margin="0,0,18,0" />
           <TextBlock Text="{loc:Loc Dup.Summary.Files}" Foreground="{DynamicResource TextSecondaryBrush}" />
           <TextBlock Text="{Binding SummaryFileCountText}" FontWeight="Bold" Margin="0,0,18,0" />
-          <TextBlock Text="{loc:Loc Dup.Summary.Reclaimable}" Foreground="{DynamicResource TextSecondaryBrush}" />
+          <TextBlock Text="{Binding SummaryReclaimableLabel}" Foreground="{DynamicResource TextSecondaryBrush}" />
           <TextBlock Text="{Binding SummaryReclaimableText}" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,18,0" />
           <Border Visibility="{Binding HasSkippedCloudFiles, Converter={StaticResource BoolToVis}}"
                   Background="{DynamicResource WarningBgBrush}" BorderBrush="{DynamicResource WarningBorderBrush}"
@@ -141,8 +157,17 @@
       <!-- Groups List Pane -->
       <Border x:Name="GroupsPane" Grid.Row="0" Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="0">
         <DockPanel>
-          <Border DockPanel.Dock="Top" Background="{DynamicResource BgSubtleBrush}" Padding="10,5" BorderBrush="{DynamicResource BorderBrushLight}" BorderThickness="0,0,0,1">
-            <TextBlock Text="{loc:Loc Dup.GroupsHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+          <Border DockPanel.Dock="Top" Background="{DynamicResource BgSubtleBrush}" Padding="10,4" BorderBrush="{DynamicResource BorderBrushLight}" BorderThickness="0,0,0,1">
+            <DockPanel LastChildFill="False">
+              <TextBlock DockPanel.Dock="Left" Text="{loc:Loc Dup.GroupsHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+              <Button DockPanel.Dock="Right"
+                      Content="{loc:Loc Dup.Action.FullCheckSelectedGroup}"
+                      ToolTip="{loc:Loc Dup.Action.FullCheckSelectedGroupTooltip}"
+                      Style="{StaticResource SecondaryButtonStyle}"
+                      Padding="8,2"
+                      FontSize="11"
+                      Command="{Binding RunFullCheckOnSelectedGroupCommand}" />
+            </DockPanel>
           </Border>
           <DataGrid ItemsSource="{Binding Groups}"
                     SelectedItem="{Binding SelectedGroup}"
@@ -150,13 +175,14 @@
                     BorderThickness="0">
             <DataGrid.Columns>
               <DataGridTextColumn Header="{loc:Loc Dup.Col.RepFileName}" Binding="{Binding RepresentativeFileName}" Width="2*" />
-              <DataGridTextColumn Header="{loc:Loc Dup.Col.UnitSize}" Binding="{Binding FormattedUnitSize}" SortMemberPath="FileSize" Width="95" />
-              <DataGridTextColumn Header="{loc:Loc Dup.Col.DupCount}" Binding="{Binding DuplicateCount}" Width="65" />
-              <DataGridTextColumn Header="{loc:Loc Dup.Col.PhysicalCount}" Binding="{Binding DistinctPhysicalCount}" Width="65" />
-              <DataGridTextColumn Header="{loc:Loc Dup.Col.Reclaimable}" Binding="{Binding FormattedReclaimable}" SortMemberPath="ReclaimableBytes" Width="105" />
-              <DataGridTextColumn Header="{loc:Loc Dup.Col.Sha256}" Binding="{Binding ShortSha256}" Width="125" />
-              <DataGridTextColumn Header="{loc:Loc Dup.Col.Checked}" Binding="{Binding SelectedCount}" Width="62" />
-              <DataGridTextColumn Header="{loc:Loc Dup.Col.Notes}" Binding="{Binding HardLinkBadge}" Width="125" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.ComparisonStatus}" Binding="{Binding ComparisonStatusText}" Width="100" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.UnitSize}" Binding="{Binding FormattedUnitSize}" SortMemberPath="FileSize" Width="92" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.DupCount}" Binding="{Binding DuplicateCount}" Width="60" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.PhysicalCount}" Binding="{Binding DistinctPhysicalCount}" Width="60" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.Reclaimable}" Binding="{Binding FormattedReclaimable}" SortMemberPath="ReclaimableBytes" Width="102" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.Hash}" Binding="{Binding ShortSha256}" Width="118" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.Checked}" Binding="{Binding SelectedCount}" Width="58" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.Notes}" Binding="{Binding NotesBadge}" Width="145" />
             </DataGrid.Columns>
           </DataGrid>
         </DockPanel>
@@ -168,14 +194,36 @@
       <!-- Selected Group Detail Pane -->
       <Border x:Name="FilesPane" Grid.Row="2" Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="0">
         <DockPanel>
-          <Border DockPanel.Dock="Top" Background="{DynamicResource BgSubtleBrush}" Padding="10,5" BorderBrush="{DynamicResource BorderBrushLight}" BorderThickness="0,0,0,1">
-            <TextBlock Text="{loc:Loc Dup.FilesHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+          <Border DockPanel.Dock="Top" Background="{DynamicResource BgSubtleBrush}" Padding="10,4" BorderBrush="{DynamicResource BorderBrushLight}" BorderThickness="0,0,0,1">
+            <DockPanel LastChildFill="False">
+              <TextBlock DockPanel.Dock="Left" Text="{loc:Loc Dup.FilesHeader}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="{loc:Loc Dup.Action.CheckSelectedZip}"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Padding="8,2"
+                        FontSize="11"
+                        Margin="0,0,6,0"
+                        Command="{Binding CheckSelectedZipIntegrityCommand}" />
+                <Button Content="{loc:Loc Dup.Action.CheckGroupZips}"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Padding="8,2"
+                        FontSize="11"
+                        Command="{Binding CheckGroupZipsIntegrityCommand}" />
+              </StackPanel>
+            </DockPanel>
           </Border>
           <DataGrid ItemsSource="{Binding SelectedGroup.Files}"
                     SelectedItem="{Binding SelectedFileRow}"
+                    MouseDoubleClick="OnFilesDataGridMouseDoubleClick"
                     BorderThickness="0">
             <DataGrid.ContextMenu>
               <ContextMenu>
+                <MenuItem Header="{loc:Loc Dup.Menu.OpenFile}"
+                          Command="{Binding OpenFileCommand}"
+                          CommandParameter="{Binding SelectedFileRow.FullPath}" />
+                <MenuItem Header="{loc:Loc Dup.Menu.CheckZipIntegrity}"
+                          Command="{Binding CheckSelectedZipIntegrityCommand}" />
+                <Separator />
                 <MenuItem Header="{loc:Loc Disk.Menu.OpenExplorer}"
                           Command="{Binding OpenInExplorerCommand}"
                           CommandParameter="{Binding SelectedFileRow.FullPath}" />
@@ -195,11 +243,22 @@
                   </DataTemplate>
                 </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTextColumn Header="{loc:Loc Dup.Col.FileName}" Binding="{Binding FileName}" IsReadOnly="True" Width="180" />
-              <DataGridTextColumn Header="{loc:Loc Dup.Col.FullPath}" Binding="{Binding FullPath}" IsReadOnly="True" Width="2.5*" />
-              <DataGridTextColumn Header="{loc:Loc Dup.Col.LastModified}" Binding="{Binding LastWriteText}" SortMemberPath="Item.LastWriteTimeUtc" IsReadOnly="True" Width="138" />
-              <DataGridTextColumn Header="{loc:Loc Dup.Col.Storage}" Binding="{Binding StorageTypeText}" IsReadOnly="True" Width="115" />
-              <DataGridTextColumn Header="{loc:Loc Dup.Col.HardLink}" Binding="{Binding HardLinkNotice}" IsReadOnly="True" Width="140" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.MatchKind}" Binding="{Binding MatchStatusText}" IsReadOnly="True" Width="112" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.FileName}" Binding="{Binding FileName}" IsReadOnly="True" Width="170" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.FullPath}" Binding="{Binding FullPath}" IsReadOnly="True" Width="2.2*" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.LastModified}" Binding="{Binding LastWriteText}" SortMemberPath="Item.LastWriteTimeUtc" IsReadOnly="True" Width="136" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.Storage}" Binding="{Binding StorageTypeText}" IsReadOnly="True" Width="110" />
+              <DataGridTextColumn Header="{loc:Loc Dup.Col.Warning}" Binding="{Binding WarningText}" IsReadOnly="True" Width="138" />
+              <DataGridTemplateColumn Header="{loc:Loc Dup.Col.ZipIntegrity}" Width="92">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding ZipIntegrityText}"
+                               ToolTip="{Binding ZipIntegrityTooltip}"
+                               VerticalAlignment="Center"
+                               Margin="4,0" />
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
             </DataGrid.Columns>
           </DataGrid>
         </DockPanel>
@@ -214,6 +273,7 @@
                   ToolTip="{loc:Loc Dup.Action.SelectOlderTooltip}"
                   Command="{Binding SelectOlderKeepNewestCommand}" Margin="0,0,6,0" />
           <Button Content="{loc:Loc Dup.Action.SelectUnderFolder}" Style="{StaticResource SecondaryButtonStyle}"
+                  ToolTip="{loc:Loc Dup.Action.SelectUnderFolderTooltip}"
                   Command="{Binding SelectUnderFolderPrefixCommand}" Margin="0,0,6,0" />
           <Button Content="{loc:Loc Dup.Action.ClearAll}" Style="{StaticResource SecondaryButtonStyle}"
                   Command="{Binding ClearAllSelectionsCommand}" Margin="0,0,12,0" />

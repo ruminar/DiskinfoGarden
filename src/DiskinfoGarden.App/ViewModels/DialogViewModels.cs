@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using DiskinfoGarden.App.Services;
 using DiskinfoGarden.Core.Localization;
 using DiskinfoGarden.Core.Models;
+using DiskinfoGarden.Core.Operations;
 using DiskinfoGarden.Core.Settings;
 using DiskinfoGarden.Core.Updates;
 
@@ -70,29 +71,99 @@ public sealed record RecycleConfirmItem(
     string FileName,
     string FullPath,
     long SizeBytes,
-    bool IsDirectory = false)
+    bool IsDirectory = false,
+    bool IsPermanentDelete = false)
 {
     public string FormattedSize => ByteSizeFormatter.Format(SizeBytes);
+    public string DeleteMethodText => IsPermanentDelete
+        ? LocalizationService.Instance.Get("Recycle.Method.Permanent")
+        : LocalizationService.Instance.Get("Recycle.Method.RecycleBin");
 }
 
-public sealed class RecycleConfirmViewModel
+public sealed partial class RecycleConfirmViewModel : ObservableObject
 {
     public IReadOnlyList<RecycleConfirmItem> Items { get; }
     public IReadOnlyList<string> ExcludedNetworkPaths { get; }
     public bool HasExcludedNetworkPaths => ExcludedNetworkPaths.Count > 0;
     public long TotalSizeBytes { get; }
-    public string HeaderSummary =>
-        LocalizationService.Instance.Format("Recycle.HeaderSummaryFormat", Items.Count.ToString("N0"), ByteSizeFormatter.Format(TotalSizeBytes));
+    public bool IsPermanentDeleteOnly { get; }
+    public int PermanentDeleteCount { get; }
+    public bool HasPermanentDeleteItems => IsPermanentDeleteOnly || PermanentDeleteCount > 0;
+    public bool HasFullGroupWarning { get; }
+    public bool HasUnverifiedRetentionWarning { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanConfirm))]
+    private bool _confirmPermanentDelete;
+
+    public bool CanConfirm => !HasPermanentDeleteItems || ConfirmPermanentDelete;
+
+    public string DialogTitle => IsPermanentDeleteOnly
+        ? LocalizationService.Instance.Get("Recycle.PermanentFallbackTitle")
+        : LocalizationService.Instance.Get("Recycle.Title");
+
+    public string HeaderSummary => IsPermanentDeleteOnly
+        ? LocalizationService.Instance.Format("Recycle.PermanentHeaderSummaryFormat", Items.Count.ToString("N0"), ByteSizeFormatter.Format(TotalSizeBytes))
+        : LocalizationService.Instance.Format("Recycle.HeaderSummaryFormat", Items.Count.ToString("N0"), ByteSizeFormatter.Format(TotalSizeBytes));
+
+    public string SafetyNoteText => IsPermanentDeleteOnly
+        ? LocalizationService.Instance.Get("Recycle.PermanentSafetyNote")
+        : LocalizationService.Instance.Get("Recycle.SafetyNote");
+
     public string ExcludedNetworkNotice =>
         LocalizationService.Instance.Format("Recycle.ExcludedNetworkNoticeFormat", ExcludedNetworkPaths.Count.ToString("N0"));
 
+    public string FullGroupWarningText { get; }
+    public string UnverifiedRetentionWarningText { get; }
+    public string PermanentDeleteWarningText { get; }
+
+    public string ConfirmButtonText
+    {
+        get
+        {
+            var loc = LocalizationService.Instance;
+            if (HasPermanentDeleteItems && PermanentDeleteCount == Items.Count)
+            {
+                return loc.Get("Recycle.ConfirmPermanent");
+            }
+            if (HasPermanentDeleteItems)
+            {
+                return loc.Get("Recycle.ConfirmMixed");
+            }
+            return loc.Get("Recycle.Confirm");
+        }
+    }
+
     public RecycleConfirmViewModel(
         IReadOnlyList<RecycleConfirmItem> items,
-        IReadOnlyList<string> excludedNetworkPaths)
+        IReadOnlyList<string> excludedNetworkPaths,
+        DeletionSafetyReport? safetyReport = null,
+        bool isPermanentDeleteOnly = false)
     {
+        var loc = LocalizationService.Instance;
         Items = items;
         ExcludedNetworkPaths = excludedNetworkPaths;
         TotalSizeBytes = items.Sum(static i => i.SizeBytes);
+        IsPermanentDeleteOnly = isPermanentDeleteOnly;
+        PermanentDeleteCount = isPermanentDeleteOnly
+            ? items.Count
+            : items.Count(static i => i.IsPermanentDelete);
+
+        HasFullGroupWarning = safetyReport is { FullGroupDeletionGroupCount: > 0 };
+        FullGroupWarningText = HasFullGroupWarning
+            ? loc.Format("Recycle.Warn.FullGroupFormat", safetyReport!.FullGroupDeletionGroupCount.ToString("N0"))
+            : string.Empty;
+
+        HasUnverifiedRetentionWarning = safetyReport is { UnverifiedRetentionFileCount: > 0 };
+        UnverifiedRetentionWarningText = HasUnverifiedRetentionWarning
+            ? loc.Format("Recycle.Warn.UnverifiedRetentionFormat", safetyReport!.UnverifiedRetentionFileCount.ToString("N0"))
+            : string.Empty;
+
+        PermanentDeleteWarningText = isPermanentDeleteOnly
+            ? loc.Format("Recycle.Warn.PermanentFallbackFormat", items.Count.ToString("N0"))
+            : PermanentDeleteCount > 0
+                ? loc.Format("Recycle.Warn.PermanentNetworkFormat", PermanentDeleteCount.ToString("N0"))
+                : string.Empty;
     }
 }
 
@@ -215,6 +286,21 @@ public sealed partial class SettingsViewModel : ObservableObject
     private int _diskAnalysisCacheThresholdSeconds;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFiniteThresholdEnabled))]
+    private bool _fullCheckUnlimited;
+
+    [ObservableProperty]
+    private int _fullCheckThresholdMiB;
+
+    [ObservableProperty]
+    private int _quickCheckSampleSizeMiB;
+
+    [ObservableProperty]
+    private bool _detectSuspectedCorruption;
+
+    public bool IsFiniteThresholdEnabled => !FullCheckUnlimited;
+
+    [ObservableProperty]
     private AppThemeMode _themeMode;
 
     [ObservableProperty]
@@ -284,6 +370,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         _customEnumerationConcurrency = workingCopy.CustomEnumerationConcurrency;
         _customHashConcurrency = workingCopy.CustomHashConcurrency;
         _diskAnalysisCacheThresholdSeconds = workingCopy.DiskAnalysisCacheThresholdSeconds;
+        _fullCheckUnlimited = workingCopy.FullCheckUnlimited;
+        _fullCheckThresholdMiB = workingCopy.FullCheckThresholdMiB;
+        _quickCheckSampleSizeMiB = workingCopy.QuickCheckSampleSizeMiB;
+        _detectSuspectedCorruption = workingCopy.DetectSuspectedCorruption;
         _themeMode = workingCopy.ThemeMode;
         _selectedLanguageCode = string.IsNullOrWhiteSpace(workingCopy.UiLanguage)
             ? LocalizationService.SystemSettingValue
@@ -306,6 +396,16 @@ public sealed partial class SettingsViewModel : ObservableObject
         _settings.CustomEnumerationConcurrency = Math.Clamp(CustomEnumerationConcurrency, 1, 32);
         _settings.CustomHashConcurrency = Math.Clamp(CustomHashConcurrency, 1, 32);
         _settings.DiskAnalysisCacheThresholdSeconds = Math.Clamp(DiskAnalysisCacheThresholdSeconds, 0, 3600);
+        _settings.FullCheckUnlimited = FullCheckUnlimited;
+        _settings.FullCheckThresholdMiB = Math.Clamp(
+            FullCheckThresholdMiB,
+            AppSettings.MinFullCheckThresholdMiB,
+            AppSettings.MaxFullCheckThresholdMiB);
+        _settings.QuickCheckSampleSizeMiB = Math.Clamp(
+            QuickCheckSampleSizeMiB,
+            AppSettings.MinQuickCheckSampleSizeMiB,
+            AppSettings.MaxQuickCheckSampleSizeMiB);
+        _settings.DetectSuspectedCorruption = DetectSuspectedCorruption;
         _settings.ThemeMode = ThemeMode;
         _settings.UiLanguage = SelectedLanguageCode;
         _settings.AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup;

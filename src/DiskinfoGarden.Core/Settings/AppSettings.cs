@@ -19,9 +19,18 @@ public enum AppThemeMode
 
 public sealed class AppSettings
 {
+    public const int MinFullCheckThresholdMiB = 0;
+    public const int MaxFullCheckThresholdMiB = 102_400;
+    public const int MinQuickCheckSampleSizeMiB = 1;
+    public const int MaxQuickCheckSampleSizeMiB = 64;
+
     public long MinDuplicateFileSizeBytes { get; set; } = 1024;
     public bool ExcludeHiddenAndSystem { get; set; } = true;
     public bool ExcludeCloudPlaceholders { get; set; } = true;
+    public bool FullCheckUnlimited { get; set; } = false;
+    public int FullCheckThresholdMiB { get; set; } = 100;
+    public int QuickCheckSampleSizeMiB { get; set; } = 5;
+    public bool DetectSuspectedCorruption { get; set; } = true;
     public List<string> ExcludePatterns { get; set; } =
     [
         "$RECYCLE.BIN",
@@ -81,6 +90,10 @@ public sealed class AppSettings
             MinDuplicateFileSizeBytes = MinDuplicateFileSizeBytes,
             ExcludeHiddenAndSystem = ExcludeHiddenAndSystem,
             ExcludeCloudPlaceholders = ExcludeCloudPlaceholders,
+            FullCheckUnlimited = FullCheckUnlimited,
+            FullCheckThresholdMiB = FullCheckThresholdMiB,
+            QuickCheckSampleSizeMiB = QuickCheckSampleSizeMiB,
+            DetectSuspectedCorruption = DetectSuspectedCorruption,
             ExcludePatterns = [.. ExcludePatterns],
             IoConcurrencyMode = IoConcurrencyMode,
             CustomEnumerationConcurrency = CustomEnumerationConcurrency,
@@ -205,6 +218,8 @@ public sealed class SettingsStore
 
         settings.CustomEnumerationConcurrency = Math.Clamp(settings.CustomEnumerationConcurrency, 1, 32);
         settings.CustomHashConcurrency = Math.Clamp(settings.CustomHashConcurrency, 1, 32);
+        settings.FullCheckThresholdMiB = Math.Clamp(settings.FullCheckThresholdMiB, AppSettings.MinFullCheckThresholdMiB, AppSettings.MaxFullCheckThresholdMiB);
+        settings.QuickCheckSampleSizeMiB = Math.Clamp(settings.QuickCheckSampleSizeMiB, AppSettings.MinQuickCheckSampleSizeMiB, AppSettings.MaxQuickCheckSampleSizeMiB);
         settings.DiskAnalysisCacheThresholdSeconds = Math.Clamp(settings.DiskAnalysisCacheThresholdSeconds, 0, 3600);
         if (string.IsNullOrWhiteSpace(settings.UiLanguage))
         {

@@ -97,7 +97,8 @@ public sealed partial class MainViewModel : ObservableObject
             loggerFactory.CreateLogger<DuplicateFinderViewModel>(),
             getSettings: () => Settings,
             onStatusUpdated: UpdateStatus,
-            onIssuesUpdated: UpdateIssues);
+            onIssuesUpdated: UpdateIssues,
+            onOpenSettings: () => OpenSettingsDialogCommand.Execute(null));
 
         DiskAnalysis = new DiskAnalysisViewModel(
             profileDetector,
@@ -282,6 +283,7 @@ public sealed partial class MainViewModel : ObservableObject
             LocalizationService.Instance.ApplyLanguage(copy.UiLanguage);
             SelectedThemeMode = copy.ThemeMode;
             DiskAnalysis.SyncRecentPathsFromSettings();
+            DuplicateFinder.RefreshSettingsSummary();
             SaveSettings();
         }
     }
