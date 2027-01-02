@@ -1,6 +1,7 @@
 using System.Windows;
 using DiskinfoGarden.App.ViewModels;
 using DiskinfoGarden.App.Views;
+using DiskinfoGarden.Core.Localization;
 using DiskinfoGarden.Core.Models;
 using DiskinfoGarden.Core.Settings;
 using DiskinfoGarden.Core.Updates;
@@ -30,7 +31,7 @@ public sealed class ClipboardService : IClipboardService
 
 public interface IDialogService
 {
-    string? BrowseFolder(string? initialDirectory = null, string title = "フォルダを選択");
+    string? BrowseFolder(string? initialDirectory = null, string? title = null);
     string? SaveCsvFile(string defaultFileName);
     void ShowIssuesDialog(IReadOnlyList<ScanIssue> issues);
     bool ShowRecycleConfirmDialog(IReadOnlyList<RecycleConfirmItem> items, IReadOnlyList<string> excludedNetworkPaths);
@@ -51,11 +52,13 @@ public sealed class DialogService : IDialogService
 {
     private static Window? Owner => Application.Current?.MainWindow;
 
-    public string? BrowseFolder(string? initialDirectory = null, string title = "フォルダを選択")
+    public string? BrowseFolder(string? initialDirectory = null, string? title = null)
     {
         var dialog = new OpenFolderDialog
         {
-            Title = title,
+            Title = string.IsNullOrWhiteSpace(title)
+                ? LocalizationService.Instance.Get("Common.BrowseFolderTitle")
+                : title,
             Multiselect = false
         };
 
@@ -71,8 +74,8 @@ public sealed class DialogService : IDialogService
     {
         var dialog = new SaveFileDialog
         {
-            Title = "CSVファイルを保存",
-            Filter = "CSVファイル (*.csv)|*.csv|すべてのファイル (*.*)|*.*",
+            Title = LocalizationService.Instance.Get("Common.SaveCsvTitle"),
+            Filter = LocalizationService.Instance.Get("Common.SaveCsvFilter"),
             FileName = defaultFileName,
             DefaultExt = ".csv",
             AddExtension = true

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using DiskinfoGarden.Core.IO;
+using DiskinfoGarden.Core.Localization;
 using DiskinfoGarden.Core.Models;
 using DiskinfoGarden.Core.Settings;
 
@@ -85,7 +86,7 @@ public sealed class DuplicateDetectionPipeline
         long scannedBytes = 0;
         long processedCandidates = 0;
         long totalCandidates = 0;
-        string phase = "メタデータ収集中 (Stage 1/4)";
+        string phase = LocalizationService.Instance.Get("Dup.Stage.Metadata");
         string currentPath = string.Empty;
         bool abortedByNetwork = false;
 
@@ -232,7 +233,7 @@ public sealed class DuplicateDetectionPipeline
         List<List<FileCandidate>> partialCandidateGroups = [];
         if (!cancellationToken.IsCancellationRequested && !abortedByNetwork && sizeCandidateGroups.Count > 0)
         {
-            Volatile.Write(ref phase, "部分ハッシュ計算中 (Stage 2/4: XxHash128)");
+            Volatile.Write(ref phase, LocalizationService.Instance.Get("Dup.Stage.PartialHash"));
             long stage2Total = sizeCandidateGroups.Sum(static g => (long)g.Count);
             Interlocked.Exchange(ref totalCandidates, stage2Total);
             Interlocked.Exchange(ref processedCandidates, 0);
@@ -322,7 +323,7 @@ public sealed class DuplicateDetectionPipeline
         var confirmedHashBuckets = new ConcurrentDictionary<(long Size, string Sha256), ConcurrentBag<FileCandidate>>();
         if (!cancellationToken.IsCancellationRequested && !abortedByNetwork && partialCandidateGroups.Count > 0)
         {
-            Volatile.Write(ref phase, "フルハッシュ計算中 (Stage 3/4: SHA-256)");
+            Volatile.Write(ref phase, LocalizationService.Instance.Get("Dup.Stage.FullHash"));
             long stage3Total = partialCandidateGroups.Sum(static g => (long)g.Count);
             Interlocked.Exchange(ref totalCandidates, stage3Total);
             Interlocked.Exchange(ref processedCandidates, 0);
@@ -399,7 +400,7 @@ public sealed class DuplicateDetectionPipeline
         }
 
         // Stage 4: Hard-link analysis and final result assembly
-        Volatile.Write(ref phase, "ハードリンク照合・結果整理中 (Stage 4/4)");
+        Volatile.Write(ref phase, LocalizationService.Instance.Get("Dup.Stage.HardLink"));
         var groups = new List<DuplicateGroup>();
         int groupId = 1;
 
@@ -454,7 +455,11 @@ public sealed class DuplicateDetectionPipeline
         stopwatch.Stop();
 
         progress?.Report(new ScanProgress(
-            Phase: cancellationToken.IsCancellationRequested ? "中断済" : abortedByNetwork ? "ネットワークエラーにより中断" : "完了",
+            Phase: cancellationToken.IsCancellationRequested
+                ? LocalizationService.Instance.Get("Main.Status.Cancelled")
+                : abortedByNetwork
+                    ? LocalizationService.Instance.Get("Main.Status.NetworkAborted")
+                    : LocalizationService.Instance.Get("Main.Status.Completed"),
             ScannedFileCount: Interlocked.Read(ref scannedFiles),
             ScannedDirectoryCount: Interlocked.Read(ref scannedDirs),
             ScannedBytes: Interlocked.Read(ref scannedBytes),

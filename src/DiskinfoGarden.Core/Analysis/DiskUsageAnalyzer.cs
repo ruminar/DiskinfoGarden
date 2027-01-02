@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using DiskinfoGarden.Core.IO;
+using DiskinfoGarden.Core.Localization;
 using DiskinfoGarden.Core.Models;
 using DiskinfoGarden.Core.Settings;
 
@@ -70,7 +71,7 @@ public sealed class DiskUsageAnalyzer
             ? new Timer(_ =>
             {
                 progress.Report(new ScanProgress(
-                    Phase: "ディスク分析中",
+                    Phase: LocalizationService.Instance.Get("Main.Status.Analyzing"),
                     ScannedFileCount: Interlocked.Read(ref scannedFiles),
                     ScannedDirectoryCount: Interlocked.Read(ref scannedDirs),
                     ScannedBytes: Interlocked.Read(ref scannedBytes),
@@ -172,7 +173,11 @@ public sealed class DiskUsageAnalyzer
 
         var issueList = issues.ToArray();
         progress?.Report(new ScanProgress(
-            Phase: cancellationToken.IsCancellationRequested ? "中断済" : abortedByNetwork ? "ネットワークエラーにより中断" : "完了",
+            Phase: cancellationToken.IsCancellationRequested
+                ? LocalizationService.Instance.Get("Main.Status.Cancelled")
+                : abortedByNetwork
+                    ? LocalizationService.Instance.Get("Main.Status.NetworkAborted")
+                    : LocalizationService.Instance.Get("Main.Status.Completed"),
             ScannedFileCount: rootNode.TotalFileCount,
             ScannedDirectoryCount: Interlocked.Read(ref scannedDirs),
             ScannedBytes: rootNode.TotalSize,

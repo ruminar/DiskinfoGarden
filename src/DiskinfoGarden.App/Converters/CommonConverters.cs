@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
+using DiskinfoGarden.Core.Localization;
 using DiskinfoGarden.Core.Models;
 
 namespace DiskinfoGarden.App.Converters;
@@ -43,20 +44,26 @@ public sealed class PositiveIntToVisibilityConverter : IValueConverter
 
 public sealed class IssueKindToJapaneseConverter : IValueConverter
 {
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
-        value is ScanIssueKind kind
-            ? kind switch
-            {
-                ScanIssueKind.AccessDenied => "アクセス拒否",
-                ScanIssueKind.Vanished => "消失",
-                ScanIssueKind.Locked => "ロック中",
-                ScanIssueKind.CloudPlaceholder => "クラウド未実体",
-                ScanIssueKind.ReparsePoint => "リンク/ジャンクション",
-                ScanIssueKind.NetworkError => "ネットワークエラー",
-                ScanIssueKind.PathTooLong => "パス長超過",
-                _ => "その他"
-            }
-            : value?.ToString() ?? string.Empty;
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is not ScanIssueKind kind)
+        {
+            return value?.ToString() ?? string.Empty;
+        }
+
+        var key = kind switch
+        {
+            ScanIssueKind.AccessDenied => "Issues.Kind.AccessDenied",
+            ScanIssueKind.Vanished => "Issues.Kind.Vanished",
+            ScanIssueKind.Locked => "Issues.Kind.Locked",
+            ScanIssueKind.CloudPlaceholder => "Issues.Kind.CloudPlaceholder",
+            ScanIssueKind.ReparsePoint => "Issues.Kind.ReparsePoint",
+            ScanIssueKind.NetworkError => "Issues.Kind.NetworkError",
+            ScanIssueKind.PathTooLong => "Issues.Kind.PathTooLong",
+            _ => "Issues.Kind.Other"
+        };
+        return LocalizationService.Instance.Get(key);
+    }
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
         Binding.DoNothing;

@@ -6,6 +6,7 @@ using DiskinfoGarden.App.Services;
 using DiskinfoGarden.Core.Duplicates;
 using DiskinfoGarden.Core.Export;
 using DiskinfoGarden.Core.IO;
+using DiskinfoGarden.Core.Localization;
 using DiskinfoGarden.Core.Models;
 using DiskinfoGarden.Core.Operations;
 using DiskinfoGarden.Core.Settings;
@@ -61,7 +62,7 @@ public sealed partial class DuplicateFileRowViewModel : ObservableObject
     {
         StorageType.LocalSsd => "SSD",
         StorageType.LocalHdd => "HDD",
-        StorageType.NetworkSmb => "SMB (削除不可)",
+        StorageType.NetworkSmb => LocalizationService.Instance.Get("Dup.Storage.SmbReadOnly"),
         StorageType.Removable => "Removable",
         _ => "Unknown"
     };
@@ -69,7 +70,7 @@ public sealed partial class DuplicateFileRowViewModel : ObservableObject
     public bool CanCheckForRecycle => !Item.IsNetwork;
     public bool IsHardLinkMember => Item.IsHardLinkMember;
     public string HardLinkNotice => Item.IsHardLinkMember
-        ? $"⚠ 同一実体 (HL#{Item.HardLinkGroupId})"
+        ? LocalizationService.Instance.Format("Dup.Badge.HardLinkMemberFormat", Item.HardLinkGroupId)
         : string.Empty;
 
     public DuplicateFileRowViewModel(
@@ -100,7 +101,7 @@ public sealed partial class DuplicateGroupRowViewModel : ObservableObject
     public string FormattedReclaimable => ByteSizeFormatter.Format(Group.ReclaimableBytes);
     public string ShortSha256 => Group.ShortSha256;
     public bool HasHardLinks => Group.HasHardLinks;
-    public string HardLinkBadge => Group.HasHardLinks ? "⚠ ハードリンク有" : string.Empty;
+    public string HardLinkBadge => Group.HasHardLinks ? LocalizationService.Instance.Get("Dup.Badge.HardLinkGroup") : string.Empty;
 
     public int SelectedCount => Files.Count(static f => f.IsSelected);
 
@@ -126,7 +127,7 @@ public sealed partial class DuplicateGroupRowViewModel : ObservableObject
 
                     if (candidate.IsNetwork)
                     {
-                        onGuardBlocked("ネットワーク共有上のファイルはアプリから削除対象に選択できません。");
+                        onGuardBlocked(LocalizationService.Instance.Get("Dup.Guard.NetworkCannotSelect"));
                         return false;
                     }
 
@@ -134,7 +135,7 @@ public sealed partial class DuplicateGroupRowViewModel : ObservableObject
                     proposed.Add(candidate.Item);
                     if (!SafeFileOperator.CanSafelySelectForRemoval(Group, proposed))
                     {
-                        onGuardBlocked("誤削除防止のため、各グループで最低1つの実体ファイルは未チェックのまま残す必要があります。");
+                        onGuardBlocked(LocalizationService.Instance.Get("Dup.Guard.MustKeepOneCopy"));
                         return false;
                     }
                     return true;
@@ -219,7 +220,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
     [ObservableProperty] private string _summaryReclaimableText = "0 B";
     [ObservableProperty] private string _summaryCloudSkippedText = string.Empty;
     [ObservableProperty] private bool _hasSkippedCloudFiles;
-    [ObservableProperty] private string _checkedSummaryText = "選択中: 0 件 (0 B)";
+    [ObservableProperty] private string _checkedSummaryText = string.Empty;
     [ObservableProperty] private string _guardNoticeText = string.Empty;
     [ObservableProperty] private string _bulkSelectFolderPrefix = string.Empty;
 
@@ -247,6 +248,18 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         _excludeCloudPlaceholders = s.ExcludeCloudPlaceholders;
         _isHorizontalSplit = s.DuplicateHorizontalSplit;
         SetMinSizeFromBytes(s.MinDuplicateFileSizeBytes);
+        UpdateCheckedSummary();
+
+        LocalizationService.Instance.LanguageChanged += (_, _) =>
+        {
+            UpdateCheckedSummary();
+            if (_lastResult is not null && _lastResult.SkippedCloudPlaceholderCount > 0)
+            {
+                SummaryCloudSkippedText = LocalizationService.Instance.Format(
+                    "Dup.Summary.CloudSkippedFormat",
+                    _lastResult.SkippedCloudPlaceholderCount.ToString("N0"));
+            }
+        };
 
         TargetFolders.CollectionChanged += (_, _) => StartDetectionCommand.NotifyCanExecuteChanged();
     }
@@ -310,7 +323,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
     [RelayCommand]
     private void BrowseAndAddFolder()
     {
-        var folder = _dialogService.BrowseFolder(title: "重複検索の対象フォルダを追加");
+        var folder = _dialogService.BrowseFolder(title: LocalizationService.Instance.Get("Dup.Dialog.AddFolderTitle"));
         if (!string.IsNullOrWhiteSpace(folder))
         {
             AddTargetFolder(folder);
@@ -371,7 +384,8 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         settings.ExcludeHiddenAndSystem = ExcludeHiddenAndSystem;
         settings.ExcludeCloudPlaceholders = ExcludeCloudPlaceholders;
 
-        _onStatusUpdated(new ScanProgress("メタデータ収集中 (Stage 1/4)", 0, 0, 0, string.Empty, 0, TimeSpan.Zero), true);
+        var loc = LocalizationService.Instance;
+        _onStatusUpdated(new ScanProgress(loc.Get("Dup.Stage.Metadata"), 0, 0, 0, string.Empty, 0, TimeSpan.Zero), true);
         using var throttle = new ScanProgressThrottle(p => _onStatusUpdated(p, true), intervalMs: 150);
 
         try
@@ -394,7 +408,11 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
             ApplyResultToUi(result);
             _onIssuesUpdated(result.Issues);
             _onStatusUpdated(new ScanProgress(
-                result.WasCancelled ? "中断済" : result.AbortedByNetworkFailure ? "ネットワークエラーにより中断" : "完了",
+                result.WasCancelled
+                    ? loc.Get("Main.Status.Cancelled")
+                    : result.AbortedByNetworkFailure
+                        ? loc.Get("Main.Status.NetworkAborted")
+                        : loc.Get("Main.Status.Completed"),
                 result.ScannedFileCount,
                 result.DirectoryTable.Count,
                 result.TotalReclaimableBytes,
@@ -404,15 +422,15 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
 
             if (result.AbortedByNetworkFailure)
             {
-                _dialogService.ShowWarning("ネットワーク中断", "ネットワークエラーが連続発生したため重複検出を安全に中断しました。");
+                _dialogService.ShowWarning(loc.Get("Disk.Dialog.NetworkAbortTitle"), loc.Get("Dup.Dialog.NetworkAbortBody"));
             }
         }
         catch (Exception ex)
         {
             throttle.Stop();
-            _onStatusUpdated(new ScanProgress("エラー", 0, 0, 0, string.Empty, 0, TimeSpan.Zero), false);
+            _onStatusUpdated(new ScanProgress(loc.Get("Main.Status.Error"), 0, 0, 0, string.Empty, 0, TimeSpan.Zero), false);
             _logger.LogError(ex, "Duplicate detection failed");
-            _dialogService.ShowError("重複検出エラー", $"処理中にエラーが発生しました:\n{ex.Message}");
+            _dialogService.ShowError(loc.Get("Dup.Dialog.ErrorTitle"), loc.Format("Dup.Dialog.ErrorBody", ex.Message));
         }
         finally
         {
@@ -445,12 +463,14 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         try
         {
             await CsvExporter.ExportDuplicatesAsync(_lastResult, filePath);
-            _dialogService.ShowInfo("CSV出力完了", $"重複検出結果を保存しました:\n{filePath}");
+            _dialogService.ShowInfo(
+                LocalizationService.Instance.Get("Disk.Dialog.CsvDoneTitle"),
+                LocalizationService.Instance.Format("Dup.Dialog.CsvDoneBody", filePath));
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Duplicate CSV export failed");
-            _dialogService.ShowError("CSV出力エラー", ex.Message);
+            _dialogService.ShowError(LocalizationService.Instance.Get("Disk.Dialog.CsvErrorTitle"), ex.Message);
         }
     }
 
@@ -500,10 +520,11 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
     [RelayCommand]
     private void SelectUnderFolderPrefix()
     {
+        var loc = LocalizationService.Instance;
         var prefix = BulkSelectFolderPrefix.Trim();
         if (string.IsNullOrWhiteSpace(prefix))
         {
-            var picked = _dialogService.BrowseFolder(title: "選択対象にするフォルダを指定");
+            var picked = _dialogService.BrowseFolder(title: loc.Get("Dup.Dialog.SelectFolderPrefixTitle"));
             if (string.IsNullOrWhiteSpace(picked))
             {
                 return;
@@ -519,7 +540,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         }
         catch
         {
-            _dialogService.ShowWarning("無効なパス", "有効なフォルダパスを指定してください。");
+            _dialogService.ShowWarning(loc.Get("Dup.Dialog.InvalidPathTitle"), loc.Get("Dup.Dialog.InvalidPathBody"));
             return;
         }
 
@@ -595,9 +616,10 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
             }
         }
 
+        var loc = LocalizationService.Instance;
         if (localItems.Count == 0)
         {
-            _dialogService.ShowWarning("移動対象なし", "選択されたファイルはすべてネットワーク共有上のため削除できません。");
+            _dialogService.ShowWarning(loc.Get("Dup.Dialog.NoLocalTargetsTitle"), loc.Get("Dup.Dialog.NoLocalTargetsBody"));
             return;
         }
 
@@ -645,14 +667,16 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         var failed = batchResult.Items.Where(static r => r.Status != RecycleItemStatus.Recycled).ToList();
         if (failed.Count == 0)
         {
-            _dialogService.ShowInfo("ゴミ箱へ移動完了", $"{batchResult.RecycledCount:N0} 件のファイルをゴミ箱へ移動しました。");
+            _dialogService.ShowInfo(
+                loc.Get("Dup.Dialog.RecycledTitle"),
+                loc.Format("Dup.Dialog.RecycledBody", batchResult.RecycledCount.ToString("N0")));
         }
         else
         {
             var detail = string.Join(Environment.NewLine, failed.Take(10).Select(static f => $"・{Path.GetFileName(f.FullPath)}: {f.Message}"));
             _dialogService.ShowWarning(
-                "一部ファイルは移動できませんでした",
-                $"移動成功: {batchResult.RecycledCount:N0} 件 / スキップ・失敗: {failed.Count:N0} 件\n\n{detail}");
+                loc.Get("Dup.Dialog.PartialRecycleTitle"),
+                loc.Format("Dup.Dialog.PartialRecycleBody", batchResult.RecycledCount.ToString("N0"), failed.Count.ToString("N0"), detail));
         }
     }
 
@@ -670,7 +694,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            _dialogService.ShowError("エクスプローラー起動エラー", ex.Message);
+            _dialogService.ShowError(LocalizationService.Instance.Get("Disk.Dialog.ExplorerErrorTitle"), ex.Message);
         }
     }
 
@@ -699,7 +723,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         SummaryReclaimableText = ByteSizeFormatter.Format(result.TotalReclaimableBytes);
         HasSkippedCloudFiles = result.SkippedCloudPlaceholderCount > 0;
         SummaryCloudSkippedText = HasSkippedCloudFiles
-            ? $"クラウド未実体 {result.SkippedCloudPlaceholderCount:N0} 件を除外"
+            ? LocalizationService.Instance.Format("Dup.Summary.CloudSkippedFormat", result.SkippedCloudPlaceholderCount.ToString("N0"))
             : string.Empty;
 
         SelectedGroup = Groups.FirstOrDefault();
@@ -718,7 +742,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
     {
         var selected = Groups.SelectMany(static g => g.Files).Where(static f => f.IsSelected).ToList();
         long bytes = selected.Sum(static f => f.Item.Size);
-        CheckedSummaryText = $"選択中: {selected.Count:N0} 件 ({ByteSizeFormatter.Format(bytes)})";
+        CheckedSummaryText = LocalizationService.Instance.Format("Dup.CheckedSummaryFormat", selected.Count.ToString("N0"), ByteSizeFormatter.Format(bytes));
         RecycleCheckedFilesCommand.NotifyCanExecuteChanged();
     }
 }

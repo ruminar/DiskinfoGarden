@@ -33,6 +33,7 @@ public sealed class AppSettings
     public int CustomHashConcurrency { get; set; } = 2;
 
     public AppThemeMode ThemeMode { get; set; } = AppThemeMode.System;
+    public string UiLanguage { get; set; } = "system";
     public bool AutoCheckUpdatesOnStartup { get; set; } = true;
     public bool SplitTreeBarByDirectAndSubdir { get; set; } = false;
     public bool ScaleDetailBarByMaxItem { get; set; } = false;
@@ -85,6 +86,7 @@ public sealed class AppSettings
             CustomEnumerationConcurrency = CustomEnumerationConcurrency,
             CustomHashConcurrency = CustomHashConcurrency,
             ThemeMode = ThemeMode,
+            UiLanguage = UiLanguage,
             AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup,
             SplitTreeBarByDirectAndSubdir = SplitTreeBarByDirectAndSubdir,
             ScaleDetailBarByMaxItem = ScaleDetailBarByMaxItem,
@@ -204,6 +206,10 @@ public sealed class SettingsStore
         settings.CustomEnumerationConcurrency = Math.Clamp(settings.CustomEnumerationConcurrency, 1, 32);
         settings.CustomHashConcurrency = Math.Clamp(settings.CustomHashConcurrency, 1, 32);
         settings.DiskAnalysisCacheThresholdSeconds = Math.Clamp(settings.DiskAnalysisCacheThresholdSeconds, 0, 3600);
+        if (string.IsNullOrWhiteSpace(settings.UiLanguage))
+        {
+            settings.UiLanguage = "system";
+        }
         settings.ExcludePatterns ??= [];
         settings.RecentPaths ??= [];
         if (settings.RecentPaths.Count > 20)

@@ -3,6 +3,7 @@ using System.Windows.Threading;
 using DiskinfoGarden.App.Services;
 using DiskinfoGarden.App.ViewModels;
 using DiskinfoGarden.App.Views;
+using DiskinfoGarden.Core.Localization;
 using DiskinfoGarden.Core.Settings;
 using Microsoft.Extensions.Logging;
 
@@ -37,6 +38,7 @@ public partial class App : Application
             _logger.LogWarning("Settings file was corrupted and reset to defaults.");
         }
 
+        LocalizationService.Instance.ApplyLanguage(preloadedSettings.UiLanguage);
         ThemeService.ApplyTheme(preloadedSettings.ThemeMode);
         AppIconService.Initialize(AppContext.BaseDirectory);
 
@@ -82,8 +84,8 @@ public partial class App : Application
     {
         _logger?.LogCritical(e.Exception, "Unhandled UI exception");
         MessageBox.Show(
-            $"予期しないエラーが発生しました。詳細はログファイルを確認してください。\n\n{e.Exception.Message}",
-            "DiskinfoGarden エラー",
+            LocalizationService.Instance.Format("Common.UnhandledErrorBody", e.Exception.Message),
+            LocalizationService.Instance.Get("Common.ErrorTitle"),
             MessageBoxButton.OK,
             MessageBoxImage.Error);
         e.Handled = true;

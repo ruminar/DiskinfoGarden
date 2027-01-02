@@ -7,6 +7,7 @@ using DiskinfoGarden.App.Services;
 using DiskinfoGarden.Core.Analysis;
 using DiskinfoGarden.Core.Export;
 using DiskinfoGarden.Core.IO;
+using DiskinfoGarden.Core.Localization;
 using DiskinfoGarden.Core.Models;
 using DiskinfoGarden.Core.Operations;
 using DiskinfoGarden.Core.Settings;
@@ -32,7 +33,7 @@ public sealed class TargetDropdownItemViewModel
 
     public string CapacityText =>
         DriveSummary is { TotalBytes: > 0 }
-            ? $"空き {ByteSizeFormatter.Format(DriveSummary.FreeBytes)} / {ByteSizeFormatter.Format(DriveSummary.TotalBytes)}"
+            ? LocalizationService.Instance.Format("Disk.FreeCapacityFormat", ByteSizeFormatter.Format(DriveSummary.FreeBytes), ByteSizeFormatter.Format(DriveSummary.TotalBytes))
             : string.Empty;
 
     public double UsedPercent => DriveSummary?.UsedRatio * 100.0 ?? 0.0;
@@ -53,7 +54,7 @@ public sealed class TargetDropdownItemViewModel
                 };
             }
 
-            return LongPathHelper.IsUncPath(Path) ? "SMB" : "フォルダ";
+            return LongPathHelper.IsUncPath(Path) ? "SMB" : LocalizationService.Instance.Get("Disk.Badge.Folder");
         }
     }
 
@@ -104,9 +105,14 @@ public sealed partial class DirectoryTreeRowViewModel : ObservableObject
     public double SubdirBarWidth => Math.Max(0.0, TotalBarWidth - DirectBarWidth);
 
     public string BarToolTip =>
-        $"全体占有率: {TotalPercent:F1}% ({FormattedSize})\n" +
-        $"・直下ファイル: {DirectPercent:F1}% ({ByteSizeFormatter.Format(Node.DirectSize)})\n" +
-        $"・サブフォルダ: {SubdirectoriesPercent:F1}% ({ByteSizeFormatter.Format(SubdirectoriesSize)})";
+        LocalizationService.Instance.Format(
+            "Disk.BarToolTipFormat",
+            TotalPercent,
+            FormattedSize,
+            DirectPercent,
+            ByteSizeFormatter.Format(Node.DirectSize),
+            SubdirectoriesPercent,
+            ByteSizeFormatter.Format(SubdirectoriesSize));
 
     public string FileCountText => $"{Node.TotalFileCount:N0}";
     public string ToggleGlyph => HasChildren ? (IsExpanded ? "▾" : "▸") : " ";
@@ -147,8 +153,13 @@ public sealed class FolderDetailItemViewModel
             ? 0.0
             : Math.Min(BarTrackWidth, Math.Max(1.5, BarTrackWidth * (RelativeToMaxPercent / 100.0)));
     public string RatioToolTip =>
-        $"このフォルダ合計（{ByteSizeFormatter.Format(FolderTotalSizeBytes)}）に対する占有率: {RatioPercent:F2}%（{FormattedSize}）\n" +
-        $"フォルダ内最大項目（{ByteSizeFormatter.Format(MaxItemSizeBytes)}）比: {RelativeToMaxPercent:F1}%";
+        LocalizationService.Instance.Format(
+            "Disk.RatioToolTipFormat",
+            ByteSizeFormatter.Format(FolderTotalSizeBytes),
+            RatioPercent,
+            FormattedSize,
+            ByteSizeFormatter.Format(MaxItemSizeBytes),
+            RelativeToMaxPercent);
     public DateTime LastWriteTimeLocal { get; }
     public string LastWriteText => LastWriteTimeLocal == default ? string.Empty : LastWriteTimeLocal.ToString("yyyy-MM-dd HH:mm");
     public DateTime LastWriteTimeUtc { get; }
@@ -162,7 +173,7 @@ public sealed class FolderDetailItemViewModel
         Name = dir.Name;
         FullPath = dir.GetFullPath();
         IsDirectory = true;
-        TypeLabel = "フォルダ";
+        TypeLabel = LocalizationService.Instance.Get("Disk.Type.Folder");
         SizeBytes = dir.TotalSize;
         FolderTotalSizeBytes = parentTotalSize;
         MaxItemSizeBytes = maxItemSize;
@@ -178,7 +189,7 @@ public sealed class FolderDetailItemViewModel
         FullPath = Path.Combine(parentDirPath, file.Name);
         IsDirectory = false;
         var ext = Path.GetExtension(file.Name);
-        TypeLabel = string.IsNullOrEmpty(ext) ? "ファイル" : ext.TrimStart('.').ToUpperInvariant();
+        TypeLabel = string.IsNullOrEmpty(ext) ? LocalizationService.Instance.Get("Disk.Type.File") : ext.TrimStart('.').ToUpperInvariant();
         SizeBytes = file.Size;
         FolderTotalSizeBytes = parentTotalSize;
         MaxItemSizeBytes = maxItemSize;
@@ -242,7 +253,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
     [ObservableProperty] private double _summaryUsedPercent;
     [ObservableProperty] private double _summaryScannedPercent;
     [ObservableProperty] private string _summaryStorageBadge = string.Empty;
-    [ObservableProperty] private string _selectedFolderHeader = "フォルダを選択してください";
+    [ObservableProperty] private string _selectedFolderHeader = LocalizationService.Instance.Get("Disk.SelectFolderPrompt");
     [ObservableProperty] private bool _splitDirectAndSubdirBar;
     [ObservableProperty] private bool _scaleDetailBarByMaxItem;
     [ObservableProperty] private string _lastScanText = "-";
@@ -251,12 +262,12 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
     [ObservableProperty] private int _cachedEntryCount;
 
     public bool HasCachedEntries => CachedEntryCount > 0;
-    public string ClearCacheButtonText => $"キャッシュ解放 ({CachedEntryCount})";
+    public string ClearCacheButtonText => LocalizationService.Instance.Format("Disk.ClearCacheFormat", CachedEntryCount);
     public bool ShowCacheStatusBadge => IsShowingCachedResult || IsCurrentResultCached;
     public string CacheStatusBadgeText => IsShowingCachedResult
-        ? "キャッシュ表示"
+        ? LocalizationService.Instance.Get("Disk.Badge.CacheShowing")
         : IsCurrentResultCached
-            ? "キャッシュ済"
+            ? LocalizationService.Instance.Get("Disk.Badge.Cached")
             : string.Empty;
 
     partial void OnIsShowingCachedResultChanged(bool value)
@@ -306,7 +317,20 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         var settings = getSettings();
         _splitDirectAndSubdirBar = settings.SplitTreeBarByDirectAndSubdir;
         _scaleDetailBarByMaxItem = settings.ScaleDetailBarByMaxItem;
+        LocalizationService.Instance.LanguageChanged += (_, _) => OnLanguageChanged();
         RefreshDrives();
+    }
+
+    private void OnLanguageChanged()
+    {
+        OnPropertyChanged(nameof(ClearCacheButtonText));
+        OnPropertyChanged(nameof(CacheStatusBadgeText));
+        RebuildTargetItems();
+        if (_lastResult is not null && !_lastResult.IsDriveRootScan)
+        {
+            SummaryUnmeasuredText = LocalizationService.Instance.Get("Disk.Summary.SubfolderScope");
+        }
+        LoadDetailItemsForNode(SelectedTreeRow?.Node);
     }
 
     public void SyncRecentPathsFromSettings()
@@ -465,7 +489,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
     [RelayCommand]
     private void BrowseFolder()
     {
-        var selected = _dialogService.BrowseFolder(TargetPath, "分析対象フォルダを選択");
+        var selected = _dialogService.BrowseFolder(TargetPath, LocalizationService.Instance.Get("Disk.Dialog.BrowseTitle"));
         if (!string.IsNullOrWhiteSpace(selected))
         {
             RememberPath(selected);
@@ -534,10 +558,11 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanStartAnalysis))]
     private async Task StartAnalysisAsync()
     {
+        var loc = LocalizationService.Instance;
         var path = TargetPath.Trim();
         if (!Directory.Exists(LongPathHelper.ToSafeIoPath(path)))
         {
-            _dialogService.ShowWarning("パスが見つかりません", $"指定されたフォルダが存在しないかアクセスできません:\n{path}");
+            _dialogService.ShowWarning(loc.Get("Disk.Dialog.PathNotFoundTitle"), loc.Format("Disk.Dialog.PathNotFoundBody", path));
             return;
         }
 
@@ -551,7 +576,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         var settings = _getSettings();
         RememberPath(path);
 
-        _onStatusUpdated(new ScanProgress("ディスク分析中", 0, 0, 0, path, 0, TimeSpan.Zero), true);
+        _onStatusUpdated(new ScanProgress(loc.Get("Main.Status.Analyzing"), 0, 0, 0, path, 0, TimeSpan.Zero), true);
         using var throttle = new ScanProgressThrottle(p => _onStatusUpdated(p, true), intervalMs: 150);
 
         try
@@ -578,7 +603,11 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
             ApplyResultToUi(result);
             _onIssuesUpdated(result.Issues);
             _onStatusUpdated(new ScanProgress(
-                result.WasCancelled ? "中断済" : result.AbortedByNetworkFailure ? "ネットワークエラーにより中断" : "完了",
+                result.WasCancelled
+                    ? loc.Get("Main.Status.Cancelled")
+                    : result.AbortedByNetworkFailure
+                        ? loc.Get("Main.Status.NetworkAborted")
+                        : loc.Get("Main.Status.Completed"),
                 result.ScannedFileCount,
                 result.ScannedDirectoryCount,
                 result.ScannedBytes,
@@ -588,15 +617,15 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
 
             if (result.AbortedByNetworkFailure)
             {
-                _dialogService.ShowWarning("ネットワーク中断", "ネットワークエラーが連続発生したためスキャンを安全に中断しました。途中までの結果を表示しています。");
+                _dialogService.ShowWarning(loc.Get("Disk.Dialog.NetworkAbortTitle"), loc.Get("Disk.Dialog.NetworkAbortBody"));
             }
         }
         catch (Exception ex)
         {
             throttle.Stop();
-            _onStatusUpdated(new ScanProgress("エラー", 0, 0, 0, path, 0, TimeSpan.Zero), false);
+            _onStatusUpdated(new ScanProgress(loc.Get("Main.Status.Error"), 0, 0, 0, path, 0, TimeSpan.Zero), false);
             _logger.LogError(ex, "Disk analysis failed for {Path}", path);
-            _dialogService.ShowError("分析エラー", $"ディスク分析中にエラーが発生しました:\n{ex.Message}");
+            _dialogService.ShowError(loc.Get("Disk.Dialog.ErrorTitle"), loc.Format("Disk.Dialog.ErrorBody", ex.Message));
         }
         finally
         {
@@ -632,12 +661,14 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         try
         {
             await CsvExporter.ExportDiskAnalysisAsync(_lastResult, filePath);
-            _dialogService.ShowInfo("CSV出力完了", $"分析結果を保存しました:\n{filePath}");
+            _dialogService.ShowInfo(
+                LocalizationService.Instance.Get("Disk.Dialog.CsvDoneTitle"),
+                LocalizationService.Instance.Format("Disk.Dialog.CsvDoneBody", filePath));
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "CSV export failed");
-            _dialogService.ShowError("CSV出力エラー", ex.Message);
+            _dialogService.ShowError(LocalizationService.Instance.Get("Disk.Dialog.CsvErrorTitle"), ex.Message);
         }
     }
 
@@ -717,7 +748,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            _dialogService.ShowError("エクスプローラー起動エラー", ex.Message);
+            _dialogService.ShowError(LocalizationService.Instance.Get("Disk.Dialog.ExplorerErrorTitle"), ex.Message);
         }
     }
 
@@ -756,9 +787,10 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
             return;
         }
 
+        var loc = LocalizationService.Instance;
         if (item.IsNetwork)
         {
-            _dialogService.ShowWarning("削除不可", "ネットワーク共有（UNC / マップドドライブ）上の項目は安全のためアプリから削除できません。「エクスプローラーで開く」をご利用ください。");
+            _dialogService.ShowWarning(loc.Get("Disk.Dialog.CannotDeleteTitle"), loc.Get("Disk.Dialog.CannotDeleteNetworkBody"));
             return;
         }
 
@@ -797,11 +829,11 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
                     TreeRows.Remove(rowToRemove);
                 }
             }
-            _dialogService.ShowInfo("ゴミ箱へ移動しました", $"{item.Name} をゴミ箱へ移動しました。最新の容量を反映するには再分析を実行してください。");
+            _dialogService.ShowInfo(loc.Get("Disk.Dialog.RecycledTitle"), loc.Format("Disk.Dialog.RecycledBody", item.Name));
         }
         else
         {
-            _dialogService.ShowWarning("移動できませんでした", res.Message);
+            _dialogService.ShowWarning(loc.Get("Disk.Dialog.RecycleFailedTitle"), res.Message);
         }
     }
 
@@ -814,7 +846,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         ApplyResultToUi(cached);
         _onIssuesUpdated(cached.Issues);
         _onStatusUpdated(new ScanProgress(
-            "キャッシュ復元",
+            LocalizationService.Instance.Get("Main.Status.CacheRestored"),
             cached.ScannedFileCount,
             cached.ScannedDirectoryCount,
             cached.ScannedBytes,
@@ -833,7 +865,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         TreeRows.Clear();
         DetailItems.Clear();
         SelectedTreeRow = null;
-        SelectedFolderHeader = "フォルダを選択してください";
+        SelectedFolderHeader = LocalizationService.Instance.Get("Disk.SelectFolderPrompt");
 
         if (previewSummary is not null)
         {
@@ -853,7 +885,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         }
 
         _onIssuesUpdated([]);
-        _onStatusUpdated(new ScanProgress("待機中", 0, 0, 0, TargetPath, 0, TimeSpan.Zero), false);
+        _onStatusUpdated(new ScanProgress(LocalizationService.Instance.Get("Main.Status.Idle"), 0, 0, 0, TargetPath, 0, TimeSpan.Zero), false);
     }
 
     private void ClearDisplayedResultForPath(string path)
@@ -904,7 +936,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         SummaryScannedText = ByteSizeFormatter.Format(result.ScannedBytes);
         SummaryUnmeasuredText = result.IsDriveRootScan
             ? ByteSizeFormatter.Format(result.UnmeasuredOrSystemBytes)
-            : "対象フォルダ集計";
+            : LocalizationService.Instance.Get("Disk.Summary.SubfolderScope");
         SummaryScannedPercent = summary.TotalBytes > 0
             ? Math.Clamp((double)result.ScannedBytes / summary.TotalBytes, 0.0, 1.0) * 100.0
             : 100.0;
@@ -938,12 +970,16 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         DetailItems.Clear();
         if (node is null)
         {
-            SelectedFolderHeader = "フォルダを選択してください";
+            SelectedFolderHeader = LocalizationService.Instance.Get("Disk.SelectFolderPrompt");
             return;
         }
 
         var fullPath = node.GetFullPath();
-        SelectedFolderHeader = $"{fullPath}  ({ByteSizeFormatter.Format(node.TotalSize)} / {node.TotalFileCount:N0} ファイル)";
+        SelectedFolderHeader = LocalizationService.Instance.Format(
+            "Disk.FolderHeaderFormat",
+            fullPath,
+            ByteSizeFormatter.Format(node.TotalSize),
+            node.TotalFileCount.ToString("N0"));
         bool isNetwork = LongPathHelper.IsNetworkPath(fullPath);
 
         var settings = _getSettings();

@@ -1,6 +1,7 @@
 <Window x:Class="DiskinfoGarden.App.Views.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:DiskinfoGarden.App.Infrastructure"
         xmlns:views="clr-namespace:DiskinfoGarden.App.Views"
         Title="DiskinfoGarden"
         Width="1280"
@@ -33,7 +34,7 @@
           </Border>
 
           <RadioButton x:Name="DiskNavButton"
-                       Content="ディスク分析"
+                       Content="{loc:Loc Main.Tab.DiskAnalysis}"
                        GroupName="MainModeNav"
                        IsChecked="True"
                        Click="OnSelectDiskTabClick"
@@ -60,7 +61,7 @@
             </RadioButton.Template>
           </RadioButton>
 
-          <RadioButton Content="重複ファイル検出"
+          <RadioButton Content="{loc:Loc Main.Tab.DuplicateFinder}"
                        GroupName="MainModeNav"
                        Click="OnSelectDuplicateTabClick"
                        Padding="14,6"
@@ -92,11 +93,11 @@
                     DisplayMemberPath="DisplayName"
                     SelectedValuePath="Mode"
                     SelectedValue="{Binding SelectedThemeMode, Mode=TwoWay}"
-                    Width="122"
-                    ToolTip="テーマ切替（システム連動 / ライト / ダーク）"
+                    Width="126"
+                    ToolTip="{loc:Loc Main.ThemeTooltip}"
                     Margin="0,0,8,0"
                     VerticalAlignment="Center" />
-          <Button Content="⚙ 設定"
+          <Button Content="{loc:Loc Main.SettingsButton}"
                   Style="{StaticResource SecondaryButtonStyle}"
                   Command="{Binding OpenSettingsDialogCommand}"
                   VerticalAlignment="Center" />
@@ -108,17 +109,17 @@
     <TabControl Grid.Row="1"
                 SelectedIndex="{Binding SelectedTabIndex}"
                 BorderThickness="0"
-                Background="Transparent"
+                Background="{DynamicResource BgMainBrush}"
                 Padding="0">
       <TabControl.ItemContainerStyle>
         <Style TargetType="TabItem">
           <Setter Property="Visibility" Value="Collapsed" />
         </Style>
       </TabControl.ItemContainerStyle>
-      <TabItem Header="ディスク分析">
+      <TabItem Header="{loc:Loc Main.Tab.DiskAnalysis}">
         <views:DiskAnalysisView DataContext="{Binding DiskAnalysis}" />
       </TabItem>
-      <TabItem Header="重複ファイル検出">
+      <TabItem Header="{loc:Loc Main.Tab.DuplicateFinder}">
         <views:DuplicateFinderView DataContext="{Binding DuplicateFinder}" />
       </TabItem>
     </TabControl>
@@ -181,9 +182,9 @@
                       CornerRadius="10"
                       Padding="{TemplateBinding Padding}">
                 <TextBlock Foreground="{DynamicResource WarningTextBrush}" FontSize="12" FontWeight="SemiBold">
-                  <Run Text="スキップ/エラー: " />
+                  <Run Text="{loc:Loc Main.Status.IssuesPrefix}" />
                   <Run Text="{Binding IssueCount, Mode=OneWay}" />
-                  <Run Text=" 件" />
+                  <Run Text="{loc:Loc Main.Status.IssuesSuffix}" />
                 </TextBlock>
               </Border>
             </ControlTemplate>

@@ -1,9 +1,10 @@
 <Window x:Class="DiskinfoGarden.App.Views.SettingsDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="設定 - DiskinfoGarden"
-        Width="560"
-        Height="660"
+        xmlns:loc="clr-namespace:DiskinfoGarden.App.Infrastructure"
+        Title="{loc:Loc Settings.Title}"
+        Width="580"
+        Height="710"
         ResizeMode="NoResize"
         Background="{DynamicResource BgMainBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}"
@@ -17,23 +18,30 @@
 
     <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
       <StackPanel>
-        <TextBlock Text="外観テーマ" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <TextBlock Text="{loc:Loc Settings.LanguageSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <ComboBox ItemsSource="{Binding LanguageOptions}"
+                  DisplayMemberPath="DisplayName"
+                  SelectedValuePath="Code"
+                  SelectedValue="{Binding SelectedLanguageCode}"
+                  Margin="0,0,0,14" />
+
+        <TextBlock Text="{loc:Loc Settings.ThemeSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
         <ComboBox ItemsSource="{Binding ThemeModes}"
                   DisplayMemberPath="DisplayName"
                   SelectedValuePath="Mode"
                   SelectedValue="{Binding ThemeMode}"
                   Margin="0,0,0,14" />
 
-        <TextBlock Text="除外フォルダ・ファイル名パターン（1行に1パターン、* / ? ワイルドカード対応）"
+        <TextBlock Text="{loc:Loc Settings.ExcludePatternsSection}"
                    FontWeight="SemiBold" Margin="0,0,0,6" />
         <TextBox Text="{Binding ExcludePatternsText, UpdateSourceTrigger=PropertyChanged}"
                  AcceptsReturn="True"
                  VerticalScrollBarVisibility="Auto"
-                 Height="110"
+                 Height="100"
                  VerticalContentAlignment="Top"
                  Margin="0,0,0,14" />
 
-        <TextBlock Text="I/O 並列度モード" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <TextBlock Text="{loc:Loc Settings.IoModeSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
         <ComboBox ItemsSource="{Binding ConcurrencyModes}"
                   SelectedValuePath="Key"
                   DisplayMemberPath="Value"
@@ -48,39 +56,39 @@
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="80" />
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="0" Text="列挙並列上限:" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBlock Grid.Column="0" Text="{loc:Loc Settings.EnumLimit}" VerticalAlignment="Center" Margin="0,0,8,0" />
           <TextBox Grid.Column="1" Text="{Binding CustomEnumerationConcurrency, UpdateSourceTrigger=PropertyChanged}" />
-          <TextBlock Grid.Column="3" Text="ハッシュ並列上限:" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBlock Grid.Column="3" Text="{loc:Loc Settings.HashLimit}" VerticalAlignment="Center" Margin="0,0,8,0" />
           <TextBox Grid.Column="4" Text="{Binding CustomHashConcurrency, UpdateSourceTrigger=PropertyChanged}" />
         </Grid>
 
-        <TextBlock Text="ディスク分析結果キャッシュ（アプリ終了時に破棄）" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <TextBlock Text="{loc:Loc Settings.CacheSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
         <StackPanel Orientation="Horizontal" Margin="0,0,0,14" VerticalAlignment="Center">
-          <TextBlock Text="キャッシュ対象の所要時間:" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBlock Text="{loc:Loc Settings.CacheThresholdLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
           <TextBox Text="{Binding DiskAnalysisCacheThresholdSeconds, UpdateSourceTrigger=PropertyChanged}" Width="66" Margin="0,0,6,0" />
-          <TextBlock Text="秒超（初期値: 20秒）" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+          <TextBlock Text="{loc:Loc Settings.CacheThresholdUnit}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
         </StackPanel>
 
-        <TextBlock Text="自動アップデート" FontWeight="SemiBold" Margin="0,0,0,6" />
-        <CheckBox Content="起動時に自動でアップデートを確認する（GitHub Releases）"
+        <TextBlock Text="{loc:Loc Settings.UpdateSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <CheckBox Content="{loc:Loc Settings.AutoUpdateCheck}"
                   IsChecked="{Binding AutoCheckUpdatesOnStartup}"
                   Margin="0,0,0,8" />
         <StackPanel Orientation="Horizontal" Margin="0,0,0,14" VerticalAlignment="Center">
-          <TextBlock Text="現在のバージョン: " Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+          <TextBlock Text="{loc:Loc Settings.CurrentVersionLabel}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
           <TextBlock Text="{Binding CurrentVersionText}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" />
-          <Button Content="今すぐ更新を確認"
+          <Button Content="{loc:Loc Settings.CheckUpdatesNow}"
                   Style="{StaticResource SecondaryButtonStyle}"
                   Command="{Binding CheckForUpdatesNowCommand}"
                   IsEnabled="{Binding IsCheckingUpdates, Converter={StaticResource InvBool}}" />
         </StackPanel>
 
-        <TextBlock Text="メンテナンス・ログ" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <TextBlock Text="{loc:Loc Settings.MaintenanceSection}" FontWeight="SemiBold" Margin="0,0,0,6" />
         <WrapPanel Orientation="Horizontal">
-          <Button Content="ログ保存先を開く" Style="{StaticResource SecondaryButtonStyle}"
+          <Button Content="{loc:Loc Settings.OpenLogsFolder}" Style="{StaticResource SecondaryButtonStyle}"
                   Command="{Binding OpenLogsFolderCommand}" Margin="0,0,8,6" />
-          <Button Content="キャッシュを一括解放" Style="{StaticResource SecondaryButtonStyle}"
+          <Button Content="{loc:Loc Settings.ClearScanCache}" Style="{StaticResource SecondaryButtonStyle}"
                   Command="{Binding ClearScanCacheCommand}" Margin="0,0,8,6" />
-          <Button Content="最近使ったパス履歴をクリア" Style="{StaticResource SecondaryButtonStyle}"
+          <Button Content="{loc:Loc Settings.ClearRecentPaths}" Style="{StaticResource SecondaryButtonStyle}"
                   Command="{Binding ClearRecentPathsCommand}" Margin="0,0,0,6" />
         </WrapPanel>
       </StackPanel>
@@ -89,8 +97,8 @@
     <TextBlock Grid.Row="1" Text="{Binding StatusMessage}" Foreground="{DynamicResource AccentBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,8" />
 
     <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
-      <Button Content="キャンセル" Style="{StaticResource SecondaryButtonStyle}" Width="96" Margin="0,0,8,0" IsCancel="True" />
-      <Button Content="保存" Style="{StaticResource PrimaryButtonStyle}" Width="96" IsDefault="True" Click="OnSaveClick" />
+      <Button Content="{loc:Loc Settings.Cancel}" Style="{StaticResource SecondaryButtonStyle}" Width="100" Margin="0,0,8,0" IsCancel="True" />
+      <Button Content="{loc:Loc Settings.Save}" Style="{StaticResource PrimaryButtonStyle}" Width="100" IsDefault="True" Click="OnSaveClick" />
     </StackPanel>
   </Grid>
 </Window>

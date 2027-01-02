@@ -7,6 +7,7 @@ using DiskinfoGarden.App.Services;
 using DiskinfoGarden.Core.Analysis;
 using DiskinfoGarden.Core.Duplicates;
 using DiskinfoGarden.Core.IO;
+using DiskinfoGarden.Core.Localization;
 using DiskinfoGarden.Core.Models;
 using DiskinfoGarden.Core.Operations;
 using DiskinfoGarden.Core.Settings;
@@ -21,6 +22,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IDialogService _dialogService;
     private readonly ILogger<MainViewModel> _logger;
     private IReadOnlyList<ScanIssue> _currentIssues = [];
+    private ScanProgress? _lastProgress;
     private bool _checkingUpdate;
 
     public AppSettings Settings { get; private set; }
@@ -31,12 +33,8 @@ public sealed partial class MainViewModel : ObservableObject
     public Version CurrentVersion { get; }
     public string AppVersionText => $"v{CurrentVersion.Major}.{CurrentVersion.Minor}.{CurrentVersion.Build}";
 
-    public IReadOnlyList<ThemeModeOption> ThemeModeOptions { get; } =
-    [
-        new(AppThemeMode.System, "システム連動"),
-        new(AppThemeMode.Light, "ライト"),
-        new(AppThemeMode.Dark, "ダーク")
-    ];
+    [ObservableProperty]
+    private IReadOnlyList<ThemeModeOption> _themeModeOptions = [];
 
     [ObservableProperty]
     private AppThemeMode _selectedThemeMode;
@@ -45,10 +43,10 @@ public sealed partial class MainViewModel : ObservableObject
     private int _selectedTabIndex;
 
     [ObservableProperty]
-    private string _statusPhase = "待機中";
+    private string _statusPhase = string.Empty;
 
     [ObservableProperty]
-    private string _statusMetrics = "ファイル: 0  |  合計: 0 B  |  経過: 00:00.0";
+    private string _statusMetrics = string.Empty;
 
     [ObservableProperty]
     private string _statusCurrentPath = string.Empty;
@@ -79,6 +77,9 @@ public sealed partial class MainViewModel : ObservableObject
         Settings = preloadedSettings;
         _selectedThemeMode = preloadedSettings.ThemeMode;
         CurrentVersion = GitHubUpdateService.GetCurrentVersion(typeof(MainViewModel).Assembly);
+
+        RebuildLocalizedStrings();
+        LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
 
         var profileDetector = new StorageProfileDetector();
         var scanner = new FileSystemScanner();
@@ -116,6 +117,44 @@ public sealed partial class MainViewModel : ObservableObject
             onIssuesUpdated: UpdateIssues);
     }
 
+    private void OnLanguageChanged(object? sender, string languageCode)
+    {
+        var currentTheme = SelectedThemeMode;
+        RebuildLocalizedStrings();
+        // Force ComboBox selection re-sync after options list update
+        OnPropertyChanged(nameof(SelectedThemeMode));
+        SelectedThemeMode = currentTheme;
+    }
+
+    private void RebuildLocalizedStrings()
+    {
+        var loc = LocalizationService.Instance;
+        ThemeModeOptions =
+        [
+            new(AppThemeMode.System, loc.Get("Main.Theme.System")),
+            new(AppThemeMode.Light, loc.Get("Main.Theme.Light")),
+            new(AppThemeMode.Dark, loc.Get("Main.Theme.Dark"))
+        ];
+
+        if (_lastProgress is null)
+        {
+            StatusPhase = loc.Get("Main.Status.Idle");
+            StatusMetrics = loc.Format("Main.Status.MetricsFormat", "0", ByteSizeFormatter.Format(0), "00:00.0");
+        }
+        else
+        {
+            StatusMetrics = loc.Format(
+                "Main.Status.MetricsFormat",
+                _lastProgress.ScannedFileCount.ToString("N0"),
+                ByteSizeFormatter.Format(_lastProgress.ScannedBytes),
+                _lastProgress.Elapsed.ToString(@"mm\:ss\.f"));
+            if (!IsBusy)
+            {
+                StatusPhase = loc.Get("Main.Status.Idle");
+            }
+        }
+    }
+
     partial void OnSelectedThemeModeChanged(AppThemeMode value)
     {
         if (Settings.ThemeMode != value)
@@ -128,10 +167,14 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void UpdateStatus(ScanProgress progress, bool isRunning)
     {
+        _lastProgress = progress;
         IsBusy = isRunning;
         StatusPhase = progress.Phase;
-        StatusMetrics =
-            $"ファイル: {progress.ScannedFileCount:N0}  |  合計: {ByteSizeFormatter.Format(progress.ScannedBytes)}  |  経過: {progress.Elapsed:mm\\:ss\\.f}";
+        StatusMetrics = LocalizationService.Instance.Format(
+            "Main.Status.MetricsFormat",
+            progress.ScannedFileCount.ToString("N0"),
+            ByteSizeFormatter.Format(progress.ScannedBytes),
+            progress.Elapsed.ToString(@"mm\:ss\.f"));
         StatusCurrentPath = progress.CurrentPath;
         IssueCount = progress.IssueCount;
 
@@ -163,9 +206,10 @@ public sealed partial class MainViewModel : ObservableObject
 
     public async Task<string> CheckForUpdatesAsync(bool automatic)
     {
+        var loc = LocalizationService.Instance;
         if (_checkingUpdate)
         {
-            return "アップデート確認中です。";
+            return loc.Get("Update.CheckingBusy");
         }
 
         if (automatic && !Settings.AutoCheckUpdatesOnStartup)
@@ -180,7 +224,7 @@ public sealed partial class MainViewModel : ObservableObject
             var release = await service.CheckForUpdateAsync(CurrentVersion);
             if (release is null)
             {
-                var upToDateMsg = $"最新バージョン（{AppVersionText}）です。";
+                var upToDateMsg = loc.Format("Update.AlreadyLatestFormat", AppVersionText);
                 if (!automatic)
                 {
                     _logger.LogInformation("No updates available (current {Version}).", AppVersionText);
@@ -198,17 +242,17 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 SaveSettings();
                 Application.Current?.Shutdown(0);
-                return "アップデートを適用して再起動しています...";
+                return loc.Get("Update.ApplyingStatus");
             }
 
-            return $"新バージョン v{release.VersionString} が利用可能です。";
+            return loc.Format("Update.AvailableStatusFormat", release.VersionString);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Update check failed (automatic={Automatic})", automatic);
             return automatic
                 ? string.Empty
-                : $"更新の確認に失敗しました: {ex.Message}";
+                : loc.Format("Update.CheckFailedFormat", ex.Message);
         }
         finally
         {
@@ -235,6 +279,7 @@ public sealed partial class MainViewModel : ObservableObject
             () => CheckForUpdatesAsync(automatic: false)))
         {
             Settings = copy;
+            LocalizationService.Instance.ApplyLanguage(copy.UiLanguage);
             SelectedThemeMode = copy.ThemeMode;
             DiskAnalysis.SyncRecentPathsFromSettings();
             SaveSettings();
