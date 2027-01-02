@@ -40,6 +40,16 @@ public partial class DiskAnalysisView : UserControl
         }
     }
 
+    private void OnTargetPathSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (e.AddedItems.Count > 0 &&
+            e.AddedItems[0] is string selectedPath &&
+            DataContext is DiskAnalysisViewModel vm)
+        {
+            vm.OnRecentPathSelected(selectedPath);
+        }
+    }
+
     private void OnTargetPathKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter &&

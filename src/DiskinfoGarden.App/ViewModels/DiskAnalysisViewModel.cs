@@ -278,26 +278,26 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
     public void SyncRecentPathsFromSettings()
     {
         var currentText = TargetPath;
-        RecentPaths.Clear();
-        foreach (var path in _getSettings().RecentPaths)
+        _suppressPathAutoRestore = true;
+        try
         {
-            if (!string.IsNullOrWhiteSpace(path))
+            RecentPaths.Clear();
+            foreach (var path in _getSettings().RecentPaths)
             {
-                RecentPaths.Add(path);
+                if (!string.IsNullOrWhiteSpace(path))
+                {
+                    RecentPaths.Add(path);
+                }
             }
-        }
 
-        if (TargetPath != currentText)
-        {
-            _suppressPathAutoRestore = true;
-            try
+            if (TargetPath != currentText)
             {
                 TargetPath = currentText;
             }
-            finally
-            {
-                _suppressPathAutoRestore = false;
-            }
+        }
+        finally
+        {
+            _suppressPathAutoRestore = false;
         }
     }
 
@@ -329,25 +329,25 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
             return;
         }
 
-        for (int i = RecentPaths.Count - 1; i >= 0; i--)
+        _suppressPathAutoRestore = true;
+        try
         {
-            if (string.Equals(RecentPaths[i], path, StringComparison.OrdinalIgnoreCase))
+            for (int i = RecentPaths.Count - 1; i >= 0; i--)
             {
-                RecentPaths.RemoveAt(i);
+                if (string.Equals(RecentPaths[i], path, StringComparison.OrdinalIgnoreCase))
+                {
+                    RecentPaths.RemoveAt(i);
+                }
             }
-        }
 
-        if (TargetPath != currentText)
-        {
-            _suppressPathAutoRestore = true;
-            try
+            if (TargetPath != currentText)
             {
                 TargetPath = currentText;
             }
-            finally
-            {
-                _suppressPathAutoRestore = false;
-            }
+        }
+        finally
+        {
+            _suppressPathAutoRestore = false;
         }
 
         _onSaveSettings();
@@ -416,7 +416,36 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         if (!string.IsNullOrWhiteSpace(selected))
         {
             RememberPath(selected);
-            TargetPath = selected;
+            _suppressPathAutoRestore = true;
+            try
+            {
+                TargetPath = selected;
+            }
+            finally
+            {
+                _suppressPathAutoRestore = false;
+            }
+            OnRecentPathSelected(selected);
+        }
+    }
+
+    public void OnRecentPathSelected(string? selectedPath)
+    {
+        if (IsScanning || _suppressPathAutoRestore || string.IsNullOrWhiteSpace(selectedPath))
+        {
+            return;
+        }
+
+        if (_cache.TryGet(selectedPath, out var cached))
+        {
+            if (!ReferenceEquals(_lastResult, cached))
+            {
+                RestoreCachedResult(cached);
+            }
+        }
+        else
+        {
+            ClearDisplayedResultForPath(selectedPath);
         }
     }
 
@@ -739,7 +768,7 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
             cached.Elapsed), false);
     }
 
-    private void ClearDisplayedResult(DriveSummary previewSummary)
+    private void ClearDisplayedResult(DriveSummary? previewSummary)
     {
         _lastResult = null;
         HasResult = false;
@@ -750,8 +779,44 @@ public sealed partial class DiskAnalysisViewModel : ObservableObject
         DetailItems.Clear();
         SelectedTreeRow = null;
         SelectedFolderHeader = "フォルダを選択してください";
-        UpdateDriveSummaryPreview(previewSummary);
+
+        if (previewSummary is not null)
+        {
+            UpdateDriveSummaryPreview(previewSummary);
+        }
+        else
+        {
+            SummaryTotalText = "-";
+            SummaryUsedText = "-";
+            SummaryFreeText = "-";
+            SummaryFreePercentText = "-";
+            SummaryScannedText = "-";
+            SummaryUnmeasuredText = "-";
+            SummaryUsedPercent = 0;
+            SummaryScannedPercent = 0;
+            SummaryStorageBadge = string.Empty;
+        }
+
         _onIssuesUpdated([]);
+        _onStatusUpdated(new ScanProgress("待機中", 0, 0, 0, TargetPath, 0, TimeSpan.Zero), false);
+    }
+
+    private void ClearDisplayedResultForPath(string path)
+    {
+        DriveSummary? matchedDrive = null;
+        try
+        {
+            var normalized = LongPathHelper.NormalizeDirectoryPath(path);
+            matchedDrive = AvailableDrives
+                .FirstOrDefault(d => string.Equals(d.Path, normalized, StringComparison.OrdinalIgnoreCase))
+                ?.Summary;
+        }
+        catch
+        {
+            // Ignore malformed path strings.
+        }
+
+        ClearDisplayedResult(matchedDrive);
     }
 
     private void UpdateDriveSummaryPreview(DriveSummary summary)

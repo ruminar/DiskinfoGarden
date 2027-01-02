@@ -67,6 +67,7 @@
                   Text="{Binding TargetPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                   IsEnabled="{Binding IsScanning, Converter={StaticResource InvBool}}"
                   ToolTip="ローカルフォルダまたはUNCパス（\\server\share）を入力、または候補から選択"
+                  SelectionChanged="OnTargetPathSelectionChanged"
                   KeyDown="OnTargetPathKeyDown"
                   Margin="0,0,6,0">
           <ComboBox.ItemTemplate>
