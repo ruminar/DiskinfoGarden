@@ -98,7 +98,8 @@ public sealed partial class MainViewModel : ObservableObject
             getSettings: () => Settings,
             onStatusUpdated: UpdateStatus,
             onIssuesUpdated: UpdateIssues,
-            onOpenSettings: () => OpenSettingsDialogAtTab(initialTabIndex: 3));
+            onOpenSettings: () => OpenSettingsDialogAtTab(initialTabIndex: 3),
+            onSaveSettings: SaveSettings);
 
         DiskAnalysis = new DiskAnalysisViewModel(
             profileDetector,

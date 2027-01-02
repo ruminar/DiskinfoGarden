@@ -89,6 +89,7 @@
   "Dup.AddPath": "パス追加",
   "Dup.AddFolder": "フォルダ追加...",
   "Dup.Remove": "削除",
+  "Dup.RemoveTargetTooltip": "このフォルダをリストから削除",
   "Dup.Clear": "クリア",
   "Dup.MinSize": "最小サイズ:",
   "Dup.ZeroByteNote": "(0Bは常に除外)",

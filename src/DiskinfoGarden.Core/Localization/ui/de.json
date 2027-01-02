@@ -89,6 +89,7 @@
   "Dup.AddPath": "Pfad hinzufügen",
   "Dup.AddFolder": "Ordner hinzufügen...",
   "Dup.Remove": "Entfernen",
+  "Dup.RemoveTargetTooltip": "Diesen Ordner aus der Liste entfernen",
   "Dup.Clear": "Leeren",
   "Dup.MinSize": "Mindestgröße:",
   "Dup.ZeroByteNote": "(0B immer ausgeschlossen)",

@@ -89,6 +89,7 @@
   "Dup.AddPath": "Añadir ruta",
   "Dup.AddFolder": "Añadir carpeta...",
   "Dup.Remove": "Quitar",
+  "Dup.RemoveTargetTooltip": "Quitar esta carpeta de la lista",
   "Dup.Clear": "Limpiar",
   "Dup.MinSize": "Tamaño mín.:",
   "Dup.ZeroByteNote": "(0B siempre excluido)",

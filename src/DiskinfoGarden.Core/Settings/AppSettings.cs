@@ -17,6 +17,12 @@ public enum AppThemeMode
     Dark = 2
 }
 
+public sealed class DuplicateTargetFolderEntry
+{
+    public string Path { get; set; } = string.Empty;
+    public bool IsChecked { get; set; } = true;
+}
+
 public sealed class AppSettings
 {
     public const int MinFullCheckThresholdMiB = 0;
@@ -56,6 +62,7 @@ public sealed class AppSettings
     public bool DuplicateHorizontalSplit { get; set; } = false;
 
     public List<string> RecentPaths { get; set; } = [];
+    public List<DuplicateTargetFolderEntry> DuplicateTargetFolders { get; set; } = [];
 
     public void AddRecentPath(string path)
     {
@@ -110,7 +117,10 @@ public sealed class AppSettings
             WindowTop = WindowTop,
             WindowMaximized = WindowMaximized,
             DuplicateHorizontalSplit = DuplicateHorizontalSplit,
-            RecentPaths = [.. RecentPaths]
+            RecentPaths = [.. RecentPaths],
+            DuplicateTargetFolders = DuplicateTargetFolders
+                .Select(static e => new DuplicateTargetFolderEntry { Path = e.Path, IsChecked = e.IsChecked })
+                .ToList()
         };
     }
 }
@@ -231,5 +241,13 @@ public sealed class SettingsStore
         {
             settings.RecentPaths.RemoveRange(20, settings.RecentPaths.Count - 20);
         }
+
+        settings.DuplicateTargetFolders ??= [];
+        var seenDupPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        settings.DuplicateTargetFolders = settings.DuplicateTargetFolders
+            .Where(static e => e is not null && !string.IsNullOrWhiteSpace(e.Path))
+            .Select(static e => new DuplicateTargetFolderEntry { Path = e.Path.Trim(), IsChecked = e.IsChecked })
+            .Where(e => seenDupPaths.Add(e.Path))
+            .ToList();
     }
 }

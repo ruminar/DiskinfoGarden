@@ -89,6 +89,7 @@
   "Dup.AddPath": "添加路径",
   "Dup.AddFolder": "添加文件夹...",
   "Dup.Remove": "移除",
+  "Dup.RemoveTargetTooltip": "从列表中移除此文件夹",
   "Dup.Clear": "清空",
   "Dup.MinSize": "最小大小:",
   "Dup.ZeroByteNote": "(始终排除0B)",

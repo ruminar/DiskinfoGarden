@@ -14,6 +14,25 @@ using Microsoft.Extensions.Logging;
 
 namespace DiskinfoGarden.App.ViewModels;
 
+public sealed partial class DuplicateTargetFolderRowViewModel : ObservableObject
+{
+    private readonly Action _onCheckedChanged;
+
+    public string Path { get; }
+
+    [ObservableProperty]
+    private bool _isChecked;
+
+    public DuplicateTargetFolderRowViewModel(string path, bool isChecked, Action onCheckedChanged)
+    {
+        Path = path;
+        _isChecked = isChecked;
+        _onCheckedChanged = onCheckedChanged;
+    }
+
+    partial void OnIsCheckedChanged(bool value) => _onCheckedChanged();
+}
+
 public sealed partial class DuplicateFileRowViewModel : ObservableObject
 {
     private readonly Action _onSelectionChanged;
@@ -258,19 +277,20 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
     private readonly Action<ScanProgress, bool> _onStatusUpdated;
     private readonly Action<IReadOnlyList<ScanIssue>> _onIssuesUpdated;
     private readonly Action? _onOpenSettings;
+    private readonly Action? _onSaveSettings;
 
     private CancellationTokenSource? _cts;
     private DuplicateDetectionResult? _lastResult;
     private bool _lastDetectSuspectedCorruption = true;
 
-    public ObservableCollection<string> TargetFolders { get; } = [];
+    public ObservableCollection<DuplicateTargetFolderRowViewModel> TargetFolders { get; } = [];
     public ObservableCollection<DuplicateGroupRowViewModel> Groups { get; } = [];
 
     [ObservableProperty]
     private string _newFolderInput = string.Empty;
 
     [ObservableProperty]
-    private string? _selectedTargetFolder;
+    private DuplicateTargetFolderRowViewModel? _selectedTargetFolder;
 
     [ObservableProperty]
     private long _minSizeValue = 1;
@@ -334,7 +354,8 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         Func<AppSettings> getSettings,
         Action<ScanProgress, bool> onStatusUpdated,
         Action<IReadOnlyList<ScanIssue>> onIssuesUpdated,
-        Action? onOpenSettings = null)
+        Action? onOpenSettings = null,
+        Action? onSaveSettings = null)
     {
         _pipeline = pipeline;
         _safeFileOperator = safeFileOperator;
@@ -345,6 +366,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         _onStatusUpdated = onStatusUpdated;
         _onIssuesUpdated = onIssuesUpdated;
         _onOpenSettings = onOpenSettings;
+        _onSaveSettings = onSaveSettings;
 
         var s = getSettings();
         _excludeHiddenAndSystem = s.ExcludeHiddenAndSystem;
@@ -352,6 +374,15 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         _isHorizontalSplit = s.DuplicateHorizontalSplit;
         _lastDetectSuspectedCorruption = s.DetectSuspectedCorruption;
         SetMinSizeFromBytes(s.MinDuplicateFileSizeBytes);
+
+        foreach (var entry in s.DuplicateTargetFolders)
+        {
+            if (!string.IsNullOrWhiteSpace(entry.Path))
+            {
+                TargetFolders.Add(new DuplicateTargetFolderRowViewModel(entry.Path, entry.IsChecked, OnTargetSelectionChanged));
+            }
+        }
+
         RefreshSettingsSummary();
         UpdateSummaryReclaimableLabel();
         UpdateCheckedSummary();
@@ -438,14 +469,51 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         try
         {
             var normalized = LongPathHelper.NormalizeDirectoryPath(folderPath);
-            if (!TargetFolders.Any(p => string.Equals(p, normalized, StringComparison.OrdinalIgnoreCase)))
+            var existing = TargetFolders.FirstOrDefault(p => string.Equals(p.Path, normalized, StringComparison.OrdinalIgnoreCase));
+            if (existing is not null)
             {
-                TargetFolders.Add(normalized);
+                existing.IsChecked = true;
+            }
+            else
+            {
+                TargetFolders.Add(new DuplicateTargetFolderRowViewModel(normalized, isChecked: true, OnTargetSelectionChanged));
+                PersistTargetFolders();
+                StartDetectionCommand.NotifyCanExecuteChanged();
             }
         }
         catch
         {
             // Ignore malformed drag-and-drop paths.
+        }
+    }
+
+    private void OnTargetSelectionChanged()
+    {
+        PersistTargetFolders();
+        StartDetectionCommand.NotifyCanExecuteChanged();
+    }
+
+    private void PersistTargetFolders()
+    {
+        var s = _getSettings();
+        s.DuplicateTargetFolders = TargetFolders
+            .Select(static t => new DuplicateTargetFolderEntry { Path = t.Path, IsChecked = t.IsChecked })
+            .ToList();
+        _onSaveSettings?.Invoke();
+    }
+
+    [RelayCommand]
+    private void RemoveTargetFolder(DuplicateTargetFolderRowViewModel? target)
+    {
+        if (target is null)
+        {
+            return;
+        }
+
+        if (TargetFolders.Remove(target))
+        {
+            PersistTargetFolders();
+            StartDetectionCommand.NotifyCanExecuteChanged();
         }
     }
 
@@ -481,16 +549,22 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
     [RelayCommand]
     private void RemoveSelectedTarget()
     {
-        if (SelectedTargetFolder is not null)
+        if (SelectedTargetFolder is not null && TargetFolders.Remove(SelectedTargetFolder))
         {
-            TargetFolders.Remove(SelectedTargetFolder);
+            PersistTargetFolders();
+            StartDetectionCommand.NotifyCanExecuteChanged();
         }
     }
 
     [RelayCommand]
     private void ClearTargets()
     {
-        TargetFolders.Clear();
+        if (TargetFolders.Count > 0)
+        {
+            TargetFolders.Clear();
+            PersistTargetFolders();
+            StartDetectionCommand.NotifyCanExecuteChanged();
+        }
     }
 
     [RelayCommand]
@@ -500,7 +574,7 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
         _getSettings().DuplicateHorizontalSplit = IsHorizontalSplit;
     }
 
-    private bool CanStartDetection() => !IsScanning && TargetFolders.Count > 0;
+    private bool CanStartDetection() => !IsScanning && TargetFolders.Any(static t => t.IsChecked);
 
     [RelayCommand(CanExecute = nameof(CanStartDetection))]
     private async Task StartDetectionAsync()
@@ -541,8 +615,9 @@ public sealed partial class DuplicateFinderViewModel : ObservableObject
 
         try
         {
-            _logger.LogInformation("Starting duplicate detection on {Count} folders", TargetFolders.Count);
-            var result = await _pipeline.DetectAsync(TargetFolders.ToList(), options, throttle, _cts.Token);
+            var activeTargets = TargetFolders.Where(static t => t.IsChecked).Select(static t => t.Path).ToList();
+            _logger.LogInformation("Starting duplicate detection on {Count} checked folders (of {Total} registered)", activeTargets.Count, TargetFolders.Count);
+            var result = await _pipeline.DetectAsync(activeTargets, options, throttle, _cts.Token);
             throttle.Stop();
             _lastResult = result;
             HasResult = true;

@@ -558,7 +558,13 @@ public sealed class UnDupTests : IDisposable
             FullCheckUnlimited = true,
             FullCheckThresholdMiB = 512,
             QuickCheckSampleSizeMiB = 12,
-            DetectSuspectedCorruption = false
+            DetectSuspectedCorruption = false,
+            DuplicateTargetFolders =
+            [
+                new DuplicateTargetFolderEntry { Path = @"C:\temp\mod7", IsChecked = true },
+                new DuplicateTargetFolderEntry { Path = @"C:\Users\ana\Downloads", IsChecked = false },
+                new DuplicateTargetFolderEntry { Path = @"c:\temp\mod7", IsChecked = false } // case-insensitive duplicate should be deduped
+            ]
         };
         store.Save(s);
 
@@ -568,6 +574,11 @@ public sealed class UnDupTests : IDisposable
         Assert.Equal(512, loaded.FullCheckThresholdMiB);
         Assert.Equal(12, loaded.QuickCheckSampleSizeMiB);
         Assert.False(loaded.DetectSuspectedCorruption);
+        Assert.Equal(2, loaded.DuplicateTargetFolders.Count);
+        Assert.Equal(@"C:\temp\mod7", loaded.DuplicateTargetFolders[0].Path);
+        Assert.True(loaded.DuplicateTargetFolders[0].IsChecked);
+        Assert.Equal(@"C:\Users\ana\Downloads", loaded.DuplicateTargetFolders[1].Path);
+        Assert.False(loaded.DuplicateTargetFolders[1].IsChecked);
 
         // Clamping check via Save + Load
         var outOfRange = new AppSettings

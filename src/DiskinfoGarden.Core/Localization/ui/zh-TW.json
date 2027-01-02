@@ -89,6 +89,7 @@
   "Dup.AddPath": "新增路徑",
   "Dup.AddFolder": "新增資料夾...",
   "Dup.Remove": "移除",
+  "Dup.RemoveTargetTooltip": "從清單中移除此資料夾",
   "Dup.Clear": "清除",
   "Dup.MinSize": "最小大小:",
   "Dup.ZeroByteNote": "(一律排除0B)",

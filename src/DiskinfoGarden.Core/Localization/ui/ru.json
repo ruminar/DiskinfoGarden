@@ -89,6 +89,7 @@
   "Dup.AddPath": "Добавить путь",
   "Dup.AddFolder": "Добавить папку...",
   "Dup.Remove": "Удалить",
+  "Dup.RemoveTargetTooltip": "Удалить эту папку из списка",
   "Dup.Clear": "Очистить",
   "Dup.MinSize": "Мин. размер:",
   "Dup.ZeroByteNote": "(0Б всегда исключ.)",
